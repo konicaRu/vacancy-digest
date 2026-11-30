@@ -67,6 +67,10 @@ sources:
       - {name: wntdan,                enabled: true}
       - {name: workayte,              enabled: true}   # добавлен 25.11 по списку пользователя; с Windows ещё не проверен
       - {name: yuniorapp,             enabled: true}   # добавлен 25.11 по списку пользователя; похоже на junior — отсев по грейду
+      - {name: jtbl_vacancy,          enabled: true}   # добавлен по просьбе пользователя; общий IT-поток (DevOps, .NET, Scrum), аналитиков отбирает фильтр
+      - {name: jobs_in_it_remoute,    enabled: true}   # добавлен по просьбе пользователя; смешанный поток (копирайтеры, контент), аналитиков отбирает фильтр
+      - {name: itworkhubchannel,      enabled: true}   # добавлен по просьбе пользователя; IT-вакансии (QA, 1С и др.), аналитиков отбирает фильтр
+      - {name: bds_job,               enabled: true}   # добавлен по просьбе пользователя; много аналитиков данных (OZON, Rubytech)
 
   sites:
     - name: jabka
