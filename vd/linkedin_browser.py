@@ -58,6 +58,16 @@ def _copied_link():
         user.CloseClipboard()
 
 
+def _menu_items(page):
+    """Visible items of the open post menu, for the error text: which command LinkedIn offered instead."""
+    try:
+        items=page.locator('[role="menu"] [role="menuitem"], .artdeco-dropdown__content-inner li').evaluate_all(
+            'els=>els.filter(e=>e.getClientRects().length).map(e=>e.innerText.trim().split("\\n")[0])')
+        return ' | '.join(dict.fromkeys(i for i in items if i))[:300] or 'пусто'
+    except Exception as exc:
+        return f'не прочитано ({type(exc).__name__})'
+
+
 def _permalink(page,card):
     from .sources.linkedin_posts import post_identity
     # LinkedIn can leave the previous post menu open after copying its link.
@@ -78,7 +88,8 @@ def _permalink(page,card):
             card.get_by_role('button',name=re.compile('Открыть меню управления|Open control menu',re.I)).first.click(timeout=5000)
         copy_link.click(timeout=5000)
     except Exception as exc:
-        raise RuntimeError('Нет команды копирования ссылки: '+str(exc).replace('\n',' ')[:500]) from exc
+        raise RuntimeError('Нет команды копирования ссылки; меню: '+_menu_items(page)+'; '
+                           +str(exc).replace('\n',' ')[:300]) from exc
     until=time.monotonic()+3
     while _clipboard_sequence()==sequence and time.monotonic()<until:page.wait_for_timeout(100)
     if _clipboard_sequence()==sequence:raise RuntimeError('Не удалось скопировать ссылку поста')
@@ -142,6 +153,9 @@ def scan(page,command):
     limit=max(1,min(int(command.get('max_posts',8)),20))
     max_scrolls=max(0,min(int(command.get('max_scrolls',1)),3))
     seen=set(command.get('seen_ids',[]));visited=set();posts=[];errors=[];scanned=0;known=0
+    # Posts read in earlier runs. In newest-first results (search, a person's activity) the first such post
+    # is a boundary: everything below it was read before (01.12). Posts found earlier in this run are not.
+    boundary=set(command.get('known_ids',[])) if stop_on_old else set()
     reached_old=False;undated=0;exhausted=False;shown=None
     # The card limit applies to new posts only: already known cards still cost a permalink copy,
     # but must not hide fresh posts further down the results. Scrolls and the deadline bound the rest.
@@ -170,8 +184,10 @@ def scan(page,command):
             stage='ссылка'
             try:
                 key,permalink=_permalink(page,card)
-                if key in seen:
+                if key in seen or key in boundary:
                     known+=1
+                    if key in boundary:
+                        reached_old=True;break
                     continue
                 boxes=card.locator('[data-testid="expandable-text-box"]')
                 stage='полный текст'
