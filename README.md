@@ -94,7 +94,7 @@ LinkedIn по дате** (с ним эти запросы возвращали 0
   (**формат не указан** — стоит уточнить). У каждой вакансии сквозной номер.
 - **Дата размещения** в каждой карточке: дата из источника, а при её отсутствии — «Дата размещения не указана».
   У ссылок из подборок — «Дата подборки», чтобы не выдавать её за дату самой вакансии. Время постов переводится в МСК.
-- **«✓ Откликнулся»** под вакансией и **«☑ Разобрал группу (N)»** под группой — один клик, отметка уходит
+- **«✓ Откликнулся»** под вакансией, **«☑ Разобрал группу (N)»** под группой и **«☑ Разобрал всё (N)»** в конце письма (если групп две и больше; в «всё» входят и посты от знакомых) — один клик, отметка уходит
   в Google Форму; следующий выпуск её подхватит, подтвердит строкой «Отмечено откликов: …» и эти вакансии
   больше не пришлёт. Таблица ответов формы — читаемый список откликов (код · название · компания).
   В самом письме отметку не видно — письмо после доставки не меняется.
@@ -141,7 +141,7 @@ SQLite хранит тексты публикаций, связи одной в�
 
 | Источник | Как читаем | В конфиге |
 |---|---|---|
-| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
+| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan, workayte, yuniorapp, jtbl_vacancy, jobs_in_it_remoute, itworkhubchannel, bds_job | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
 | jabka.work | ссылка поиска с фильтрами «Аналитик» + удалёнка, листает страницы выдачи | `sources.sites` |
 | youngjunior.ru | разделы /product-analyst/jobs и /data-analyst/jobs; метка junior/intern, «стажировка», «в офис» → отсев | `sources.sites` |
 | Хабр Карьера | утром и в 17:00: поиск «аналитик» и «analyst», страницы выдачи и полные описания новых подходящих по названию вакансий | `sources.sites`, `morning_only: false` |

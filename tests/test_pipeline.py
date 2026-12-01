@@ -139,6 +139,59 @@ class ApplyLinkTests(unittest.TestCase):
         self.assertIn(("vd-20261020-am-1,2", "Разобрано · TG · careerstation_analyst: 1. C-1; 2. C-2 из подборки"), calls)
         self.assertIn("Разобрал группу (2)", html)
 
+    def test_review_all_link_marks_every_vacancy_and_sits_after_last_group(self):
+        def v(title, bucket, source):
+            item = Item(source=source, kind="site", external_id=title, url=f"https://x/{title}", text=title)
+            return Verdict(item=item, is_vacancy=True, title=title, bucket=bucket)
+        verdicts = [v("J-1", "main", "site:jabka"), v("J-2", "unknown_format", "site:jabka"),
+                    v("C-1", "main", "tg:careerstation_analyst"), v("C-2", "main", "tg:careerstation_analyst")]
+        calls = []
+
+        def link(code, label):
+            calls.append((code, label))
+            return f"https://form?id={code}"
+        _, html, text = digest.build(verdicts, {}, {}, {"llm_off": True}, tag="vd-20261020-am", mark_link=link)
+        # одна ссылка на все номера письма; в таблице одна короткая строка «Разобрано · всё письмо»
+        self.assertIn(("vd-20261020-am-1,2,3,4", "Разобрано · всё письмо (4)"), calls)
+        self.assertIn("Разобрал всё (4)", html)
+        # кнопка в конце списка вакансий, после последней «Разобрал группу»; кнопки групп и вакансий сохранены
+        self.assertGreater(html.index("Разобрал всё"), html.rindex("Разобрал группу"))
+        self.assertIn("Разобрал группу (2)", html)
+        self.assertIn('href="https://form?id=vd-20261020-am-1"', html)
+
+    def test_review_all_link_includes_network_posts_and_text_version(self):
+        def v(title, bucket, source):
+            item = Item(source=source, kind="site", external_id=title, url=f"https://x/{title}", text=title)
+            return Verdict(item=item, is_vacancy=True, title=title, bucket=bucket)
+        verdicts = [v("N-1", "network", "linkedin"), v("N-2", "network", "linkedin"),
+                    v("J-1", "main", "site:jabka"), v("C-1", "main", "tg:careerstation_analyst")]
+        calls = []
+
+        def link(code, label):
+            calls.append((code, label))
+            return f"https://form?id={code}"
+        _, html, text = digest.build(verdicts, {}, {}, {"llm_off": True}, tag="vd-20261020-am", mark_link=link)
+        # в общую отметку входят и посты от знакомых: номера 1..4
+        self.assertIn(("vd-20261020-am-1,2,3,4", "Разобрано · всё письмо (4)"), calls)
+        self.assertIn("Разобрал всё (4)", html)
+        self.assertIn("разобрал всё: https://form?id=vd-20261020-am-1,2,3,4", text)
+
+    def test_review_all_link_hidden_for_single_group(self):
+        item = Item(source="site:jabka", kind="site", external_id="1", url="u", text="t")
+        verdicts = [Verdict(item=item, is_vacancy=True, title="J-1", bucket="main")]
+        _, html, text = digest.build(verdicts, {}, {}, {"llm_off": True}, tag="vd-20261020-am",
+                                     mark_link=lambda c, label: f"https://form?id={c}")
+        self.assertNotIn("Разобрал всё", html)
+        self.assertNotIn("разобрал всё", text)
+
+    def test_review_all_link_absent_without_marks_or_vacancies(self):
+        item = Item(source="site:jabka", kind="site", external_id="1", url="u", text="t")
+        verdicts = [Verdict(item=item, is_vacancy=True, title="J-1", bucket="main")]
+        _, html, _ = digest.build(verdicts, {}, {}, {"llm_off": True})
+        self.assertNotIn("Разобрал всё", html)
+        _, html, _ = digest.build([], {}, {}, {"llm_off": True}, tag="vd-20261020-am", mark_link=lambda c, label: "u")
+        self.assertNotIn("Разобрал всё", html)
+
     def test_huge_group_label_is_shortened(self):
         long = "Очень длинное название вакансии продуктового аналитика " * 2
         verdicts = [Verdict(item=Item(source="site:jabka", kind="site", external_id=str(i), url="u", text="t"),

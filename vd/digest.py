@@ -237,6 +237,14 @@ def build(verdicts: list[Verdict], read_stats: dict, failed: dict[str, str],
               'оранжевая — формат не указан, стоит уточнить.</div>') if groups else ""
     groups_html = "".join(_group_html(src, rows, href, group_href(src, rows) if group_href else "")
                           for src, rows in groups)
+    # общая отметка «Разобрал всё»: один клик помечает все номера письма (в таблицу уходит короткая строка)
+    # В «всё» входят и посты от знакомых; при одной группе кнопка дублировала бы «Разобрал группу».
+    all_rows = network + [v for _, rows in groups for v in rows]
+    all_href = ""
+    if len(groups) > 1 and tag and mark_link:
+        all_href = mark_link(f"{tag}-{','.join(str(v.num) for v in all_rows)}", f"Разобрано · всё письмо ({len(all_rows)})")
+        groups_html += (f'<div style="margin:24px 0 8px;font-size:14px;"><a href="{escape(all_href)}" '
+                        f'style="color:#2f855a;font-weight:700;">☑ Разобрал всё ({len(all_rows)})</a></div>')
 
     # --- статистика по источникам ---
     # вакансия из подборки засчитывается каналу, где была подборка
@@ -349,6 +357,8 @@ def build(verdicts: list[Verdict], read_stats: dict, failed: dict[str, str],
         if ghref:
             lines.append(f"разобрал группу: {ghref}")
         lines.append("")
+    if all_href:
+        lines += [f"разобрал всё: {all_href}", ""]
     if not (main or unknown or network):
         lines.append("Новых подходящих вакансий нет.")
     if duplicates_line:

@@ -240,7 +240,85 @@ class SearchWithoutDateFilterTests(unittest.TestCase):
         self.assertEqual(opened, [0, 1])
 
 
-class CollectRecruitersTests(unittest.TestCase):
+class StopAtKnownPostTests(unittest.TestCase):
+    """01.12: «вакансия аналитик данных» упиралась в лимит прокруток, Irina Polyakova — в бюджет профиля,
+    хотя все прочитанные посты были уже виденными. В выдаче «новые сверху» пост из прошлых выпусков —
+    граница: всё ниже прочитано раньше, листать дальше незачем."""
+
+    def scan(self, headers, known, command, grow=0):
+        card_list, main_element = page_with_cards(headers)
+        state = {'n': len(headers) - grow}
+        cards = main_element.locator('[role="listitem"]').filter()
+        cards.count.side_effect = lambda: state['n']
+        opened = []
+
+        def permalink(_page, card):
+            opened.append(card_list.index(card))
+            key = str(7300000000000000000 + card_list.index(card))
+            return key, f'https://www.linkedin.com/feed/update/urn:li:activity:{key}/'
+        page = mock.Mock()
+        page.wait_for_timeout.side_effect = lambda _ms: state.update(n=len(headers))
+        command = dict(command, known_ids=[str(7300000000000000000 + i) for i in known])
+        with mock.patch.object(browser, '_main', return_value=main_element), \
+             mock.patch.object(browser, '_permalink', side_effect=permalink):
+            return browser.scan(page, command), opened
+
+    SEARCH = {'hashtag': 'вакансия аналитик данных', 'max_posts': 20, 'max_scrolls': 2, 'days': 30, 'timeout_sec': 75}
+
+    def test_search_stops_at_post_from_earlier_runs_and_is_complete(self):
+        result, opened = self.scan(['1 ч. •'] * 6, known=[2], command=self.SEARCH, grow=3)
+        self.assertEqual(opened, [0, 1, 2])
+        self.assertEqual(len(result['posts']), 2)
+        self.assertEqual(result['seen'], 1)
+        self.assertEqual(result['errors'], [])
+        self.assertTrue(result['complete'])
+
+    def test_post_found_earlier_in_this_run_is_not_a_boundary(self):
+        command = dict(self.SEARCH, seen_ids=[str(7300000000000000000 + 1)])
+        result, opened = self.scan(['1 ч. •'] * 3, known=[], command=command)
+        self.assertEqual(opened, [0, 1, 2])  # пост 1 пропущен как известный, но чтение продолжилось
+        self.assertEqual(len(result['posts']), 2)
+
+    def test_person_profile_stops_at_known_post_within_budget(self):
+        command = {'action': 'scan_profile', 'profile': PERSON, 'max_posts': 5, 'max_scrolls': 0,
+                   'days': 7, 'timeout_sec': 25}
+        result, opened = self.scan(['1 ч. •', '2 ч. •', '3 ч. •', '4 ч. •'], known=[1], command=command)
+        self.assertEqual(opened, [0, 1])
+        self.assertTrue(result['complete'], result['errors'])
+
+    def test_company_page_is_not_newest_first_so_known_post_is_no_boundary(self):
+        command = {'action': 'scan_profile', 'profile': COMPANY, 'max_posts': 5, 'max_scrolls': 0,
+                   'days': 7, 'timeout_sec': 25}
+        result, opened = self.scan(['1 ч. •', '2 ч. •', '3 ч. •'], known=[0], command=command)
+        self.assertEqual(opened, [0, 1, 2])
+
+
+class CopyLinkErrorTests(unittest.TestCase):
+    def test_missing_copy_command_reports_the_menu_items(self):
+        # 01.12: «Нет команды копирования ссылки» — без пунктов меню причину было не понять.
+        page = mock.Mock()
+        page.get_by_text.return_value.click.side_effect = TimeoutError('Timeout 5000ms exceeded.')
+        page.get_by_text.return_value.wait_for.side_effect = TimeoutError('Timeout 800ms exceeded.')
+        page.locator.return_value.evaluate_all.return_value = ['Сохранить', 'Сохранить', 'Пожаловаться']
+        card = mock.Mock()
+        with mock.patch.object(browser, '_clipboard_sequence', return_value=1):
+            with self.assertRaisesRegex(RuntimeError, 'меню: Сохранить [|] Пожаловаться'):
+                browser._permalink(page, card)
+
+
+class KnownIdsCommandTests(unittest.TestCase):
+    def test_only_posts_from_earlier_runs_are_boundaries(self):
+        commands = []
+
+        def request(command):
+            commands.append(command)
+            return {'posts': [post()] if len(commands) == 1 else [], 'complete': True, 'scanned': 1, 'errors': []}
+        lp.collect({'hashtags': ['#hiring', '#vacancy']}, Path('.'), lambda *_: False, None,
+                   request=request, now=NOW, seen_ids=['7000000000000000001'])
+        self.assertEqual(commands[1]['known_ids'], ['7000000000000000001'])
+        self.assertGreater(len(commands[1]['seen_ids']), 1)  # найденное в этом выпуске — только пропуск
+
+
     cfg = {'hashtags': ['#hiring'], 'recruiters': [{'name': 'Recruiter Example', 'url': PERSON},
                                                    {'name': 'Jobs Example', 'url': COMPANY}]}
 

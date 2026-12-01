@@ -147,7 +147,8 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
         """One browser request; its new complete posts are merged under `label`."""
         nonlocal successful
         try:
-            response=request(dict(command,seen_ids=list(set(seen_ids or []) | set(posts))))
+            response=request(dict(command,seen_ids=list(set(seen_ids or []) | set(posts)),
+                                  known_ids=list(seen_ids or [])))
             successful+=1
             counts['viewed']=response.get('scanned',0)
             counts['seen']=response.get('seen',0)
