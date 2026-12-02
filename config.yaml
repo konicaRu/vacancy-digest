@@ -343,6 +343,16 @@ sources:
       urls:
         - "https://career.level.travel/"
 
+    # с 02.12: агрегатор HireHi — открытые страницы удалёнки (MCP/API только в PRO); «Отклик на hh» → отсев
+    - name: hirehi
+      enabled: true
+      morning_only: false
+      lookback_days_first_run: 5
+      max_pages: 2
+      urls:
+        - "https://hirehi.ru/remote-product-analyst-jobs"
+        - "https://hirehi.ru/remote-data-analyst-jobs"
+
     # с 27.11: сторож, не сбор — списка вакансий на сайте нет; предупредит в письме, когда появится
     - name: raiffeisen
       enabled: true
