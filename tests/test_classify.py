@@ -79,6 +79,19 @@ class PrefilterTests(unittest.TestCase):
         # подпись канала про «интенсив» не мешает вакансии дойти до разбора
         self.assertIsNone(prefilter(tg_item("vv_product")))
 
+    def test_english_vacancies_are_dropped_in_every_source(self):
+        # Решение пользователя 03.12: вакансии на английском не присылаем ни из одного источника.
+        english = "We are hiring a Product Analyst to own experiments, SQL dashboards and growth metrics. " * 4
+        russian = "Ищем продуктового аналитика: SQL, Python, A/B-тесты, Amplitude, ClickHouse, Airflow. " * 4
+        for kind in ("telegram", "site", "linkedin_post"):
+            item = Item(source="x", kind=kind, external_id="1", url="https://example.com/1", text=english)
+            self.assertEqual(prefilter(item), "вакансия на английском", kind)
+        self.assertIsNone(prefilter(Item(source="x", kind="site", external_id="2", url="https://example.com/2",
+                                         text=russian)))
+        # короткая карточка без описания — языка не судим
+        self.assertIsNone(prefilter(Item(source="x", kind="site", external_id="3", url="https://example.com/3",
+                                         text="Senior Product Analyst | @Ozon, remote")))
+
 
 class HHLinkTests(unittest.TestCase):
     """На hh.ru откликаюсь сам — вакансии со ссылкой туда в письмо не нужны."""

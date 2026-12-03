@@ -52,12 +52,19 @@ def post_identity(url):
     if p.scheme!='https' or not (p.hostname=='linkedin.com' or (p.hostname or '').endswith('.linkedin.com')) or p.username:
         raise ValueError('Не публичная ссылка LinkedIn')
     text=unquote(parse_qs(p.query).get('highlightedUpdateUrn',[''])[0])
-    match=re.search(r'urn:li:activity:(\d{15,22})',text)
-    if not match: match=re.search(r'(?:activity|share|ugcPost)[:-](\d{15,22})',unquote(p.path))
-    if not match or not p.path.startswith(('/posts/','/feed/update/')):
+    if not p.path.startswith(('/posts/','/feed/update/')):
         raise ValueError('Нет постоянного ID публикации')
-    key=match.group(1)
-    return key,f'https://www.linkedin.com/feed/update/urn:li:activity:{key}/'
+    match=re.search(r'urn:li:activity:(\d{15,22})',text)
+    if match:
+        key=match.group(1)
+        return key,f'https://www.linkedin.com/feed/update/urn:li:activity:{key}/'
+    match=re.search(r'(activity|share|ugcPost)[:-](\d{15,22})',unquote(p.path))
+    if not match: raise ValueError('Нет постоянного ID публикации')
+    key=match.group(2)
+    if match.group(1)=='activity':
+        return key,f'https://www.linkedin.com/feed/update/urn:li:activity:{key}/'
+    # номер ugcPost/share — не activity: ссылка на сам пост, без utm и личного rcm (03.12)
+    return key,'https://www.linkedin.com'+p.path
 
 
 def normalize_post(post):

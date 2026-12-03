@@ -105,7 +105,8 @@ LinkedIn по дате** (с ним эти запросы возвращали 0
   локальная модель была недоступна и отбор шёл по ключевым словам.
 - Если запуск упал целиком — приходит короткое письмо «СБОЙ агента» с текстом ошибки.
 
-Вакансии со ссылкой на hh.ru в письмо не попадают — там отклик вручную. Junior и стажёры отсекаются и по
+Вакансии со ссылкой на hh.ru в письмо не попадают — там отклик вручную. Вакансии на английском (текст почти
+без кириллицы) тоже не присылаются — из любого источника. Junior и стажёры отсекаются и по
 разделам подборок («Junior:», «Подборка Junior/Стажёр …»), в том числе если та же вакансия пришла из другого канала.
 Обязательная релокация отсекается даже при удалённой работе на старте; «без релокации» не мешает отбору.
 
@@ -141,7 +142,7 @@ SQLite хранит тексты публикаций, связи одной в�
 
 | Источник | Как читаем | В конфиге |
 |---|---|---|
-| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan, workayte, yuniorapp, jtbl_vacancy, jobs_in_it_remoute, itworkhubchannel, bds_job | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
+| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan, workayte, yuniorapp, jtbl_vacancy, jobs_in_it_remoute, itworkhubchannel, theypaywell, bds_job, job_analyst_datascience | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
 | jabka.work | ссылка поиска с фильтрами «Аналитик» + удалёнка, листает страницы выдачи | `sources.sites` |
 | youngjunior.ru | разделы /product-analyst/jobs и /data-analyst/jobs; метка junior/intern, «стажировка», «в офис» → отсев | `sources.sites` |
 | Хабр Карьера | утром и в 17:00: поиск «аналитик» и «analyst», страницы выдачи и полные описания новых подходящих по названию вакансий | `sources.sites`, `morning_only: false` |

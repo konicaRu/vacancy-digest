@@ -117,6 +117,15 @@ class ParsingTests(unittest.TestCase):
                       'https://www.linkedin.com/in/person/', 'https://lnkd.in/p/abc'):
             with self.assertRaises(ValueError): lp.post_identity(value)
 
+    def test_copied_link_without_activity_keeps_the_post_path(self):
+        # С 03.12 «Копировать ссылку» даёт номер ugcPost/share без highlightedUpdateUrn: этот номер — не activity,
+        # адрес feed/update/urn:li:activity:<он> открывал «Публикация не найдена».
+        for kind,slug in (('ugcPost','v70m'),('share','HsHe')):
+            copied=f'https://www.linkedin.com/posts/recruiter_role-{kind}-7527309508440776705-{slug}/?utm_source=share&utm_medium=member_desktop&rcm=private'
+            key,url=lp.post_identity(copied)
+            self.assertEqual(key,'7527309508440776705')
+            self.assertEqual(url,f'https://www.linkedin.com/posts/recruiter_role-{kind}-7527309508440776705-{slug}/')
+
     def test_tags_casefolded_independent_hiring_not_duplicated(self):
         self.assertEqual(lp.unique_tags(['#hiring','#ProductAnalyst','#productanalyst','#AnalyticsJobs','#HIRING']),
                          ['#hiring','#ProductAnalyst','#AnalyticsJobs'])
