@@ -70,7 +70,9 @@ sources:
       - {name: jtbl_vacancy,          enabled: true}   # добавлен по просьбе пользователя; общий IT-поток (DevOps, .NET, Scrum), аналитиков отбирает фильтр
       - {name: jobs_in_it_remoute,    enabled: true}   # добавлен по просьбе пользователя; смешанный поток (копирайтеры, контент), аналитиков отбирает фильтр
       - {name: itworkhubchannel,      enabled: true}   # добавлен по просьбе пользователя; IT-вакансии (QA, 1С и др.), аналитиков отбирает фильтр
+      - {name: theypaywell,           enabled: true}   # добавлен 02.12 по просьбе пользователя; прямые ссылки hh.ru отсеиваются, переадресации проверить пробой --links
       - {name: bds_job,               enabled: true}   # добавлен по просьбе пользователя; много аналитиков данных (OZON, Rubytech)
+      - {name: job_analyst_datascience, enabled: true} # добавлен 03.12 по просьбе пользователя; вакансии аналитиков и Data Science
 
   sites:
     - name: jabka

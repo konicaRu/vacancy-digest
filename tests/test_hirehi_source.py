@@ -66,7 +66,7 @@ class HirehiDetailTests(unittest.TestCase):
         item = hirehi.parse_detail(read('detail_other.html'), other)
         self.assertIn('Удалённо: только Portugal', item.text)
         self.assertIsNone(item.remote_format)
-        self.assertIsNone(prefilter(item))
+        self.assertEqual(prefilter(item), 'вакансия на английском')  # решение 03.12
 
     def test_remote_in_russia_from_job_posting(self):
         html = read('detail_hh.html').replace('"name": "Kazakhstan"', '"name": "Russia"')

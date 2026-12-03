@@ -14,6 +14,14 @@ log = logging.getLogger(__name__)
 ROLE_HINT = re.compile(r"аналитик|analyst|analytics|аналитика|\bbi\b", re.I)
 DIGEST_HINT = re.compile(r"подборк|за (прошлую )?неделю|актуальных вакансий", re.I)
 HIRING_HINT = re.compile(r"ищем|ищу|вакансия|hiring|#hiring|open position|открыта позиция|в команду", re.I)
+LETTER = re.compile(r"[^\W\d_]")
+CYRILLIC = re.compile(r"[а-яё]", re.I)
+
+
+def is_english(text: str) -> bool:
+    """Текст почти без кириллицы — вакансия на английском (решение пользователя 03.12: такие не присылаем)."""
+    letters = LETTER.findall(text)
+    return len(letters) >= 200 and len(CYRILLIC.findall(text)) < 0.2 * len(letters)
 
 
 # ---------------------------------------------------------------- предфильтр
@@ -29,6 +37,8 @@ def prefilter(item: Item) -> Optional[str]:
         return "пустой пост"
     if any(_is_hh(link) for link in [item.url, *item.links]):
         return "ссылка на hh.ru"  # на hh.ru откликаюсь сам
+    if is_english(text):
+        return "вакансия на английском"
     if item.kind == "linkedin_post":
         return None if HIRING_HINT.search(text) else "пост без признаков найма"
     if not ROLE_HINT.search(text):
