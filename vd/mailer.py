@@ -40,7 +40,8 @@ def _send_curl(curl: str, preset: dict, user: str, password: str, to: str, msg: 
                 f"smtps://{preset['smtp']}:{preset['smtp_port']}",
                 "--mail-from", user, "--mail-rcpt", to, "--upload-file", path, "--config", "-"]
         r = subprocess.run(args, input=f"user = {_curl_quote(user + ':' + password)}\n",
-                           capture_output=True, text=True, timeout=180)
+                           capture_output=True, text=True, timeout=180,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # без мелькающей консоли под pythonw
     finally:
         Path(path).unlink(missing_ok=True)
     if r.returncode == 67:

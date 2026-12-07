@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS runs (
     run_date    TEXT NOT NULL,
     started_at  TEXT NOT NULL,
     finished_at TEXT,
-    status      TEXT NOT NULL,          -- running / sent / failed / dry-run
+    status      TEXT NOT NULL,          -- running / dry-running / sent / empty / failed / aborted / reported /
+                                        -- postponed (error = до какого времени) / skipped / dry-run
     stats_json  TEXT,
     error       TEXT
 );
@@ -229,11 +230,11 @@ class Store:
         return self.sends_in_slot(now, evening_hour) > 0
 
     # ---------- журнал запусков ----------
-    def start_run(self, now: Optional[datetime] = None) -> int:
+    def start_run(self, now: Optional[datetime] = None, dry_run: bool = False) -> int:
         now = now or datetime.now()
         cur = self.conn.execute(
-            "INSERT INTO runs (run_date, started_at, status) VALUES (?, ?, 'running')",
-            (now.date().isoformat(), now.isoformat(timespec="seconds")),
+            "INSERT INTO runs (run_date, started_at, status) VALUES (?, ?, ?)",
+            (now.date().isoformat(), now.isoformat(timespec="seconds"), "dry-running" if dry_run else "running"),
         )
         self.conn.commit()
         return cur.lastrowid
@@ -246,10 +247,65 @@ class Store:
         )
         self.conn.commit()
 
-    def fail_running(self, error: str) -> None:
-        """Запуск упал посреди работы — не оставлять его вечно «running»."""
-        self.conn.execute("UPDATE runs SET status='failed', finished_at=?, error=? WHERE status='running'",
-                          (datetime.now().isoformat(timespec="seconds"), error))
+    def fail_running(self, error: str, now: Optional[datetime] = None) -> None:
+        """Запуск упал посреди работы — не оставлять его вечно «running».
+        Упал до записи о запуске (now задан) — всё равно записать неудачную попытку выпуска."""
+        at = datetime.now().isoformat(timespec="seconds")
+        cur = self.conn.execute("UPDATE runs SET status='failed', finished_at=?, error=? "
+                                "WHERE status IN ('running', 'dry-running')", (at, error))
+        if not cur.rowcount and now:
+            self.conn.execute("INSERT INTO runs (run_date, started_at, finished_at, status, error) "
+                              "VALUES (?, ?, ?, 'failed', ?)",
+                              (now.date().isoformat(), now.isoformat(timespec="seconds"), at, error))
+        self.conn.commit()
+
+    def abort_running(self, reason: str) -> int:
+        """Запуски, оставшиеся «running» от убитого процесса (окно закрыли, сон, выключение), — в «aborted».
+        Зовётся в начале нового запуска: Планировщик не запускает задачу второй раз, пока идёт первая."""
+        now = datetime.now().isoformat(timespec="seconds")
+        cur = self.conn.execute("UPDATE runs SET status='aborted', finished_at=?, error=? WHERE status='running'",
+                                (now, reason))
+        self.conn.execute("UPDATE runs SET status='dry-run', finished_at=?, error=? WHERE status='dry-running'",
+                          (now, reason))
+        self.conn.commit()
+        return cur.rowcount
+
+    def _slot_rows(self, now: datetime, evening_hour: int, statuses: tuple[str, ...]) -> list[tuple]:
+        evening = now.hour >= evening_hour
+        rows = self.conn.execute(
+            f"SELECT started_at, status, error FROM runs WHERE run_date=? AND status IN ({','.join('?' * len(statuses))}) "
+            "ORDER BY id", (now.date().isoformat(), *statuses)).fetchall()
+        return [r for r in rows if (datetime.fromisoformat(r[0]).hour >= evening_hour) == evening]
+
+    def slot_failures(self, now: datetime, evening_hour: int = 17) -> list[tuple[str, str, Optional[str]]]:
+        """Неудачные попытки этого выпуска: (начало, статус failed/aborted, причина)."""
+        return self._slot_rows(now, evening_hour, ('failed', 'aborted'))
+
+    def stop_run(self, run_id: Optional[int], status: str, note: Optional[str] = None) -> None:
+        """Кнопка окна: «Отложить на 1 час» (postponed, note — до какого времени) или «Пропустить выпуск» (skipped).
+        run_id=None — текущий запуск этого процесса (единственный running)."""
+        where, args = ("id=?", (run_id,)) if run_id is not None else ("1=1", ())
+        # пробный прогон остаётся пробным: кнопка в нём не откладывает и не пропускает настоящий выпуск
+        self.conn.execute(f"UPDATE runs SET status=CASE status WHEN 'dry-running' THEN 'dry-run' ELSE ? END, "
+                          f"finished_at=?, error=? WHERE status IN ('running', 'dry-running') AND {where}",
+                          (status, datetime.now().isoformat(timespec="seconds"), note, *args))
+        self.conn.commit()
+
+    def skipped_in_slot(self, now: datetime, evening_hour: int = 17) -> bool:
+        return bool(self._slot_rows(now, evening_hour, ('skipped',)))
+
+    def postponed_until(self, now: datetime, evening_hour: int = 17) -> Optional[datetime]:
+        times = [datetime.fromisoformat(e) for _, _, e in self._slot_rows(now, evening_hour, ('postponed',)) if e]
+        return max(times) if times else None
+
+    def reported_in_slot(self, now: datetime, evening_hour: int = 17) -> bool:
+        return bool(self._slot_rows(now, evening_hour, ('reported',)))
+
+    def mark_reported(self, now: datetime, error: str) -> None:
+        """Письмо о том, что выпуск не ушёл после всех попыток, отправлено."""
+        at = now.isoformat(timespec="seconds")
+        self.conn.execute("INSERT INTO runs (run_date, started_at, finished_at, status, error) "
+                          "VALUES (?, ?, ?, 'reported', ?)", (now.date().isoformat(), at, at, error))
         self.conn.commit()
 
     # ---------- запись после отправки ----------

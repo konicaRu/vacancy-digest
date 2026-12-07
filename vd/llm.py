@@ -114,7 +114,8 @@ class LMStudioClient:
             return False
         log.info("Запускаю сервер LM Studio: %s server start", lms)
         try:
-            subprocess.run([lms, "server", "start"], timeout=90, capture_output=True)
+            subprocess.run([lms, "server", "start"], timeout=90, capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except Exception as e:
             log.warning("Не удалось запустить сервер LM Studio: %s", e)
             return False
@@ -132,7 +133,8 @@ class LMStudioClient:
         if lms:
             log.info("Загружаю модель %s", self.model)
             try:
-                subprocess.run([lms, "load", self.model], timeout=300, capture_output=True)
+                subprocess.run([lms, "load", self.model], timeout=300, capture_output=True,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except Exception as e:
                 log.warning("lms load не сработал: %s", e)
 

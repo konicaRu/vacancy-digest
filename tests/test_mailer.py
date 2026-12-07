@@ -15,7 +15,7 @@ class CurlSendTests(unittest.TestCase):
     def run_send(self, returncode=0, stderr=""):
         seen = {}
 
-        def fake_run(args, input, capture_output, text, timeout):
+        def fake_run(args, input, capture_output, text, timeout, creationflags=0):
             seen["args"], seen["stdin"] = args, input
             seen["message"] = Path(args[args.index("--upload-file") + 1]).read_bytes()
             return subprocess.CompletedProcess(args, returncode, "", stderr)
