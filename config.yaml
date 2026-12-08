@@ -74,6 +74,7 @@ sources:
       - {name: bds_job,               enabled: true}   # добавлен по просьбе пользователя; много аналитиков данных (OZON, Rubytech)
       - {name: job_analyst_datascience, enabled: true} # добавлен 03.12 по просьбе пользователя; вакансии аналитиков и Data Science
       - {name: zarubezhom_jobs,       enabled: true}   # добавлен 07.12 по просьбе пользователя
+      - {name: foranalysts,           enabled: true}   # добавлен 08.12 по просьбе пользователя
 
   sites:
     - name: jabka
@@ -348,7 +349,7 @@ sources:
 
     # с 02.12: агрегатор HireHi — открытые страницы удалёнки (MCP/API только в PRO); «Отклик на hh» → отсев
     - name: hirehi
-      enabled: true
+      enabled: false              # 08.12: убран из поиска по просьбе пользователя (адаптер оставлен)
       morning_only: false
       lookback_days_first_run: 5
       max_pages: 2
