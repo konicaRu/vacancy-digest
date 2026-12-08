@@ -153,7 +153,7 @@ SQLite хранит тексты публикаций, связи одной в�
 
 | Источник | Как читаем | В конфиге |
 |---|---|---|
-| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan, workayte, yuniorapp, jtbl_vacancy, jobs_in_it_remoute, itworkhubchannel, theypaywell, bds_job, job_analyst_datascience, zarubezhom_jobs | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
+| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan, workayte, yuniorapp, jtbl_vacancy, jobs_in_it_remoute, itworkhubchannel, theypaywell, bds_job, job_analyst_datascience, zarubezhom_jobs, foranalysts | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
 | jabka.work | ссылка поиска с фильтрами «Аналитик» + удалёнка, листает страницы выдачи | `sources.sites` |
 | youngjunior.ru | разделы /product-analyst/jobs и /data-analyst/jobs; метка junior/intern, «стажировка», «в офис» → отсев | `sources.sites` |
 | Хабр Карьера | каждое утро: поиск «аналитик» и «analyst», страницы выдачи и полные описания новых подходящих по названию вакансий | `sources.sites`, `morning_only: false` |
@@ -179,7 +179,7 @@ SQLite хранит тексты публикаций, связи одной в�
 | Selectel | каждое утро: серверный каталог всех вакансий selectel.ru/careers; формат работы только текстом (общий разбор) | `sources.sites`, `morning_only: false` |
 | Arenadata, ЦФТ, НСПК, Level.Travel | каждое утро: свои карьерные сайты (данные Next.js / Nuxt / блоки Tilda), формат работы только текстом карточки | `sources.sites`, `morning_only: false` |
 | Нетология | каждое утро: netology.ru/job, метка «Можно удаленно» в списке | `sources.sites`, `morning_only: false` |
-| HireHi | каждое утро: открытые страницы агрегатора «удалённо: продуктовый аналитик / аналитик данных» (MCP и API — только в платной PRO, не используем); листаем, пока список не дойдёт до постов старше 4 дней; «Отклик на hh» → отсев; страна удалёнки из карточки: Россия — удалёнка из РФ, другая страна — строкой в тексте | `sources.sites`, `morning_only: false` |
+| HireHi | **выключен 08.12 по просьбе пользователя** (`enabled: false`); было: открытые страницы агрегатора «удалённо: продуктовый аналитик / аналитик данных» (MCP и API — только в платной PRO, не используем); листаем, пока список не дойдёт до постов старше 4 дней; «Отклик на hh» → отсев; страна удалёнки из карточки: Россия — удалёнка из РФ, другая страна — строкой в тексте | `sources.sites`, `morning_only: false` |
 | Райффайзен (сторож) | утром: только проверка, появился ли на career.raiffeisen.ru список вакансий (сейчас там анкета в пул, вакансии — на hh); если да — жёлтое предупреждение в письме | `sources.sites` |
 | Nexign | каждое утро: job.nexign.com/jobs со страницами; удалёнка — по правилу компании «из любой точки России» (FAQ карточки), если сама вакансия не говорит об офисе/гибриде | `sources.sites`, `morning_only: false` |
 | X5 | каждое утро: открытый API rabota.x5.ru по всей группе (X5 Tech, Digital, Пятёрочка, Перекрёсток…), поиск «аналитик» / «analyst», полное описание; удалёнка — только `work_format=remote` | `sources.sites`, `morning_only: false` |
