@@ -150,6 +150,40 @@ class ParsingTests(unittest.TestCase):
         self.assertIn('7529156726835658753',result.seen_ids)
         self.assertEqual(set(result.stats['tags']),{'#hiring','#ProductAnalyst'})
 
+    def test_group_post_link_is_kept(self):
+        # 10.12: посты из групп LinkedIn копируются как feed/update/urn:li:groupPost:<группа>-<id>
+        key,url=lp.post_identity('https://www.linkedin.com/feed/update/urn:li:groupPost:12918003-7531691147002564610/'
+                                 '?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAzJ')
+        self.assertEqual(key,'7531691147002564610')
+        self.assertEqual(url,'https://www.linkedin.com/feed/update/urn:li:groupPost:12918003-7531691147002564610/')
+
+    def test_warning_is_plain_russian_without_technical_log(self):
+        raw=[('вакансия продуктовый аналитик','частичная выдача'),
+             ('вакансия продуктовый аналитик','ссылка: ValueError: Нет постоянного ID публикации'),
+             ('вакансия аналитик данных','частичная выдача'),
+             ('вакансия аналитик данных','ссылка: RuntimeError: Нет команды копирования ссылки; меню: пусто; '
+              'Locator.click: Timeout 5000ms exceeded. Call log: - waiting for get_by_text(re.compile(r"^(Скоп'),
+             ('вакансия аналитик данных','ссылка: RuntimeError: Нет команды копирования ссылки; меню: пусто'),
+             ('вакансия аналитик данных','Достигнут лимит 8 карточек; выдача просмотрена частично'),
+             ('рекрутер: Анна','TimeoutError: Исчерпан бюджет рекрутеров LinkedIn')]
+        text=lp.plain_warning(raw)
+        for tech in ('Error','Locator','Call log','get_by_text','частичная выдача','ID публикации'):
+            self.assertNotIn(tech,text)
+        self.assertIn('пропущено постов: 3',text)
+        self.assertIn('ссылку',text)
+        self.assertIn('«вакансия продуктовый аналитик»',text)
+        self.assertIn('«вакансия аналитик данных»',text)
+        self.assertIn('Анна',text)
+        self.assertIn('logs/run.log',text)
+
+    def test_failure_reason_is_plain(self):
+        login=lp.plain_failure([('#hiring','RuntimeError: LinkedIn требует ручной вход или показал защитную страницу')])
+        self.assertIn('войти в LinkedIn вручную',login)
+        net=lp.plain_failure([('#hiring','RuntimeError: Error: Page.goto: net::ERR_CONNECTION_CLOSED at https://x'),
+                              ('#a','RuntimeError: TimeoutError: Page.goto: Timeout 25000ms exceeded.')])
+        self.assertIn('не открылся',net)
+        self.assertNotIn('Page.goto',net)
+
     def test_partial_text_not_seen_and_source_warning_not_empty_success(self):
         r=lp.collect({'hashtags':['#hiring']},Path('.'),lambda *_:False,None,
                      request=lambda _: {'posts':[post(complete=False)],'complete':False,'scanned':1,'errors':['truncated']},now=NOW)

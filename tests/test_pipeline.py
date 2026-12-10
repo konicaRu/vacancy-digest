@@ -298,6 +298,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("новых нет", m3.call_args.args[1])
 
     def test_morning_and_evening_issues(self):
+        self.evening_letters_on()  # с 09.12 вечерних писем нет; настройка run.evening_letters их возвращает
         day = datetime(2026, 10, 20)
         sent = lambda h, m=0, d=day: self.run_main(at=d.replace(hour=h, minute=m))[1]
         first = sent(9, 30)
@@ -357,8 +358,10 @@ class PipelineTests(unittest.TestCase):
         _, again = self.run_main(at=datetime(2026, 12, 4, 10, 20))
         again.assert_not_called()  # о сбое этого выпуска уже сообщили
         _, evening = self.run_main(at=datetime(2026, 12, 4, 17, 0))
-        evening.assert_called_once()  # вечерний выпуск считает свои попытки заново
-        self.assertNotIn("НЕ ОТПРАВЛЕНЫ", evening.call_args.args[1])
+        evening.assert_not_called()  # вечером писем нет
+        _, morning = self.run_main(at=datetime(2026, 12, 5, 9, 40))
+        morning.assert_called_once()  # следующий выпуск считает свои попытки заново
+        self.assertNotIn("НЕ ОТПРАВЛЕНЫ", morning.call_args.args[1])
 
     def test_retry_after_cut_off_run_sends_digest(self):
         store = Store(self.tmp / "data" / "state.sqlite")
@@ -382,6 +385,11 @@ class PipelineTests(unittest.TestCase):
         m.assert_called_once()
         self.assertNotIn("НЕ ОТПРАВЛЕНЫ", m.call_args.args[1])
 
+    def evening_letters_on(self):
+        cfg = (self.tmp / "config.yaml").read_text(encoding="utf-8")
+        (self.tmp / "config.yaml").write_text(cfg.replace("evening_letters: false", "evening_letters: true"),
+                                              encoding="utf-8")
+
     def statuses(self):
         store = Store(self.tmp / "data" / "state.sqlite")
         try:
@@ -392,19 +400,19 @@ class PipelineTests(unittest.TestCase):
     def test_postpone_button_waits_an_hour_without_counting_a_failure(self):
         # 04.12: «Отложить на 1 час» в окне — например, собеседование в 17:00
         stop = progress.UserStop("postpone")
-        code, m = self.run_main(at=datetime(2026, 12, 4, 17, 0), collect=stop)
+        code, m = self.run_main(at=datetime(2026, 12, 4, 10, 0), collect=stop)
         self.assertEqual(code, 0)
         m.assert_not_called()
         self.assertEqual(self.statuses(), ["postponed"])
         status = progress.read_json(self.tmp / "out" / "monitor" / "status.json")
         self.assertTrue(status["done"])
-        self.assertIn("18:00", status["summary"])
-        self.assertEqual(status["next"], "Следующая попытка в 18:00")
+        self.assertIn("11:00", status["summary"])
+        self.assertEqual(status["next"], "Следующая попытка в 11:00")
         for minute in (20, 40):  # повторы Планировщика внутри часа молча выходят, нового запуска нет
-            _, m = self.run_main(at=datetime(2026, 12, 4, 17, minute))
+            _, m = self.run_main(at=datetime(2026, 12, 4, 10, minute))
             m.assert_not_called()
         self.assertEqual(self.statuses(), ["postponed"])
-        code, m = self.run_main(at=datetime(2026, 12, 4, 18, 0))
+        code, m = self.run_main(at=datetime(2026, 12, 4, 11, 0))
         self.assertEqual(code, 0)
         m.assert_called_once()
         self.assertNotIn("НЕ ОТПРАВЛЕНЫ", m.call_args.args[1])
@@ -412,12 +420,12 @@ class PipelineTests(unittest.TestCase):
 
     def test_skip_button_drops_issue_without_failure_letter(self):
         stop = progress.UserStop("skip")
-        code, m = self.run_main(at=datetime(2026, 12, 4, 17, 5), collect=stop)
+        code, m = self.run_main(at=datetime(2026, 12, 4, 10, 5), collect=stop)
         self.assertEqual(code, 0)
         m.assert_not_called()
         status = progress.read_json(self.tmp / "out" / "monitor" / "status.json")
-        self.assertEqual(status["next"], "Всё новое придёт утренним выпуском")
-        for hour in (17, 18, 19):
+        self.assertEqual(status["next"], "Всё новое придёт следующим утренним выпуском")
+        for hour in (10, 11, 12):
             _, m = self.run_main(at=datetime(2026, 12, 4, hour, 40))
             m.assert_not_called()
         self.assertEqual(self.statuses(), ["skipped"])
@@ -430,14 +438,14 @@ class PipelineTests(unittest.TestCase):
     def test_window_stop_of_a_killed_run_is_not_a_failure(self):
         # долгий источник: окно само завершило процесс — запуск остался running, команда лежит в control.json
         store = Store(self.tmp / "data" / "state.sqlite")
-        run_id = store.start_run(datetime(2026, 12, 4, 17, 0))
+        run_id = store.start_run(datetime(2026, 12, 4, 10, 0))
         store.close()
         progress.write_json(self.tmp / "out" / "monitor" / "control.json",
-                            {"run_id": run_id, "action": "postpone", "at": "2026-12-04T17:05:00"})
-        _, m = self.run_main(at=datetime(2026, 12, 4, 17, 20))
+                            {"run_id": run_id, "action": "postpone", "at": "2026-12-04T10:05:00"})
+        _, m = self.run_main(at=datetime(2026, 12, 4, 10, 20))
         m.assert_not_called()
         self.assertEqual(self.statuses(), ["postponed"])
-        _, m = self.run_main(at=datetime(2026, 12, 4, 18, 20))  # отложено до 18:05
+        _, m = self.run_main(at=datetime(2026, 12, 4, 11, 20))  # отложено до 11:05
         m.assert_called_once()
 
     def test_monitor_status_follows_the_run(self):
@@ -448,6 +456,35 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(status["ok"])
         self.assertIn("Письмо отправлено", status["summary"])
         self.assertEqual((status["attempt"], status["attempts"]), (1, 3))
+
+    def test_source_failing_two_issues_in_a_row_is_flagged_to_fix(self):
+        # 10.12: 2ГИС падал 3 выпуска подряд, а письмо каждый раз показывало это как разовый сбой
+        _, first = self.run_main(at=datetime(2026, 12, 8, 9, 30), results=fake_results(fail_jabka=True))
+        self.assertNotIn("Повторяется", first.call_args.args[3])
+        _, second = self.run_main(at=datetime(2026, 12, 9, 9, 30), results=fake_results(fail_jabka=True))
+        text, html = second.call_args.args[3], second.call_args.args[2]
+        self.assertIn("Повторяется — нужно чинить", text)
+        self.assertIn("2 выпуска подряд (с 08.12)", text)
+        self.assertIn("Повторяется — нужно чинить", html)
+        _, third = self.run_main(at=datetime(2026, 12, 10, 9, 30), results=fake_results(fail_jabka=True))
+        self.assertIn("3 выпуска подряд (с 08.12)", third.call_args.args[3])
+        _, fixed = self.run_main(at=datetime(2026, 12, 11, 9, 30), results=fake_results(fail_jabka=False))
+        self.assertNotIn("Повторяется", fixed.call_args.args[3])
+
+    def test_no_letter_in_the_evening_everything_comes_next_morning(self):
+        # 09.12: вход в Windows в 21:16 запустил «вечерний» выпуск — пользователь просит писем вечером не слать
+        code, m = self.run_main(at=datetime(2026, 12, 8, 21, 26))
+        self.assertEqual(code, 0)
+        m.assert_not_called()
+        self.assertEqual(self.statuses(), [])  # ничего не собирали и не запоминали — окна тоже нет
+        store = Store(self.tmp / "data" / "state.sqlite")
+        self.addCleanup(store.close)
+        self.assertIsNone(store.get_bookmark("tg:nodatanojobs"))
+        _, morning = self.run_main(at=datetime(2026, 12, 9, 9, 30))
+        morning.assert_called_once()
+        self.assertIn("утро", morning.call_args.args[1])
+        _, forced = self.run_main("--force", at=datetime(2026, 12, 9, 21, 0))  # вручную — можно
+        forced.assert_called_once()
 
     def test_forced_resend_in_same_issue_gets_own_codes(self):
         at = datetime(2026, 10, 21, 10, 0)

@@ -32,7 +32,7 @@ def parse_page(text: str, url: str):
         items = []
         for row in rows:
             ext_id, title, section = str(row['id']), row['title'].strip(), row['direction']['slug']
-            if not ext_id.isdigit() or not title or not re.fullmatch(r'[a-z_]+', section):
+            if not ext_id.isdigit() or not title or not re.fullmatch(r'[A-Za-z0-9_-]+', section):
                 raise ValueError('неполная карточка')
             items.append(Item(SOURCE, 'site', ext_id, f'{BASE}/vacancies/{section}/{ext_id}',
                               ' | '.join([title, '@2ГИС', row.get('shortDescription') or '']),

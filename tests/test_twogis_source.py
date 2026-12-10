@@ -60,6 +60,17 @@ class TwoGISSourceTests(unittest.TestCase):
             with self.subTest(html=html[:80]), self.assertRaises(SourceError):
                 twogis.parse_detail(html, self.analyst())
 
+    def test_direction_slug_with_digits_and_capitals(self):
+        # 08–10.12: направление «1C» (slug '1C') ломало всю выдачу — «выдача 2ГИС не распознана»
+        items, next_url = twogis.parse_page(fixture('page1_2026-12-10.json'), URL)
+        self.assertEqual(len(items), 15)
+        self.assertIn('https://job.2gis.ru/vacancies/1C/754', [i.url for i in items])
+        real = json.loads(fixture('page1_2026-12-10.json'))
+        for bad in ('../admin', 'a/b', '', 'x?y=1'):
+            real['items'][0]['direction']['slug'] = bad
+            with self.subTest(slug=bad), self.assertRaises(SourceError):
+                twogis.parse_page(json.dumps(real), URL)
+
     def test_empty_is_distinct_from_malformed_or_incomplete_catalog(self):
         empty = dict(items=[], page=1, pageSize=15, totalItems=0, totalPages=0)
         self.assertEqual(twogis.parse_page(json.dumps(empty), URL), ([], None))
