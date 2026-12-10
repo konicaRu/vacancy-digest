@@ -65,6 +65,21 @@ class ParsingTests(unittest.TestCase):
              mock.patch.object(browser,'_copied_link',return_value=post()['url']):
             self.assertEqual(browser._permalink(page,card),(post()['id'],post()['url']))
 
+    def test_foreign_clipboard_text_is_waited_out_and_not_logged(self):
+        # 10.12: в буфер успел записать чужой текст (скрипт для Gmail) — ждать ссылку дальше, текст не в лог
+        page=mock.Mock();card=mock.Mock()
+        secret="(async()=>{ const url=location.href; mail.google.com"
+        with mock.patch.object(browser,'_clipboard_sequence',side_effect=[1,2,2,3,3,3]), \
+             mock.patch.object(browser,'_copied_link',side_effect=[secret,post()['url']]):
+            self.assertEqual(browser._permalink(page,card),(post()['id'],post()['url']))
+        with mock.patch.object(browser,'_clipboard_sequence',side_effect=[1]+[2]*200), \
+             mock.patch.object(browser,'_copied_link',return_value=secret), \
+             mock.patch.object(browser.time,'monotonic',side_effect=[0]+[i for i in range(1,200)]):
+            with self.assertRaises(RuntimeError) as caught:
+                browser._permalink(page,card)
+        self.assertNotIn('mail.google',str(caught.exception))
+        self.assertIn('буфер обмена',str(caught.exception))
+
     def test_already_seen_posts_do_not_use_up_the_new_card_limit(self):
         def make_card(index):
             card=mock.Mock();card.get_attribute.return_value=None
@@ -175,6 +190,10 @@ class ParsingTests(unittest.TestCase):
         self.assertIn('«вакансия аналитик данных»',text)
         self.assertIn('Анна',text)
         self.assertIn('logs/run.log',text)
+        partial=lp.plain_warning([('рекрутер: MY.VACANCY','частичная выдача'),
+                                  ('рекрутер: MY.VACANCY','Достигнут лимит 20 карточек профиля')])
+        self.assertIn('страница MY.VACANCY',partial)
+        self.assertNotIn('не удалось посмотреть',partial)
 
     def test_failure_reason_is_plain(self):
         login=lp.plain_failure([('#hiring','RuntimeError: LinkedIn требует ручной вход или показал защитную страницу')])
@@ -315,6 +334,15 @@ class LifetimeTests(unittest.TestCase):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_long_command_gets_its_own_wait(self):
+        # 10.12: агрегатор читается до 420 с — мост не должен сдаться через 125 с
+        bridge=BrowserBridge(Path('.'),{'autostart':False,'request_timeout_sec':125})
+        with mock.patch.object(bridge,'_request_lock'), mock.patch.object(bridge,'_send',return_value={}) as send:
+            bridge.request({'action':'scan_profile','timeout_sec':420})
+            self.assertGreaterEqual(send.call_args.args[1],420+30)
+            bridge.request({'action':'scan_profile','timeout_sec':45})
+            self.assertEqual(send.call_args.args[1],125)
+
     def test_response_temporarily_locked_during_windows_replace_is_retried(self):
         with tempfile.TemporaryDirectory() as tmp:
             bridge=BrowserBridge(Path(tmp),{'autostart':False,'request_timeout_sec':1})
