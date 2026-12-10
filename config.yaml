@@ -75,6 +75,7 @@ sources:
       - {name: job_analyst_datascience, enabled: true} # добавлен 03.12 по просьбе пользователя; вакансии аналитиков и Data Science
       - {name: zarubezhom_jobs,       enabled: true}   # добавлен 07.12 по просьбе пользователя
       - {name: foranalysts,           enabled: true}   # добавлен 08.12 по просьбе пользователя
+      - {name: sferadeytelnosti,      enabled: true}   # добавлен 10.12 по просьбе пользователя
 
   sites:
     - name: jabka
