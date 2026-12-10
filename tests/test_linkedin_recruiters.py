@@ -99,6 +99,16 @@ def page_with_cards(headers):
 
 
 class ScanProfileTests(unittest.TestCase):
+    def test_reads_slowly_letting_posts_load(self):
+        # 10.12, пользователь: «очень быстро дёргаешь — дай прогрузиться постам»
+        result, opened, page, _ = self.run_scan(COMPANY, ['1 ч. •', '2 ч. •', '3 ч. •'])
+        pauses = [c.args[0] for c in page.wait_for_timeout.call_args_list]
+        self.assertEqual(pauses[0], browser.SETTLE_MS)            # страница прогружается до первого поста
+        self.assertGreaterEqual(pauses.count(browser.CARD_MS), len(opened))  # пауза перед каждым постом
+        self.assertGreaterEqual(browser.SETTLE_MS, 3000)
+        self.assertGreaterEqual(browser.CARD_MS, 1500)
+        self.assertGreaterEqual(browser.SCROLL_MS, 3000)
+
     def run_scan(self, profile, headers, seen=()):
         card_list, main_element = page_with_cards(headers)
         keys = {card: str(7000000000000000000 + i) for i, card in enumerate(card_list)}
@@ -182,7 +192,7 @@ class SearchExhaustedTests(unittest.TestCase):
         cards = main_element.locator('[role="listitem"]').filter()
         cards.count.side_effect = lambda: state['n']
         page = mock.Mock()
-        page.wait_for_timeout.side_effect = lambda _ms: state.update(n=state['n'] + added_per_scroll)
+        page.wait_for_timeout.side_effect = lambda ms: ms == browser.SCROLL_MS and state.update(n=state['n'] + added_per_scroll)
         keys = iter(range(7100000000000000000, 7100000000000000100))
 
         def permalink(_page, _card):
@@ -307,6 +317,23 @@ class CopyLinkErrorTests(unittest.TestCase):
 
 
 class KnownIdsCommandTests(unittest.TestCase):
+    def test_aggregator_page_is_read_for_the_whole_day(self):
+        # 10.12: my-vacancy публикует ~20 постов в сутки, а читались 3 последних
+        commands = []
+
+        def request(command):
+            commands.append(command)
+            return {'posts': [], 'complete': True, 'scanned': 0, 'seen': 0, 'errors': []}
+        cfg = {'recruiters': [{'name': 'Agg', 'url': COMPANY, 'aggregator': True},
+                              {'name': 'Olga', 'url': PERSON}],
+               'max_posts_per_recruiter': 5, 'recruiter_timeout_sec': 45,
+               'aggregator_max_posts': 30, 'aggregator_max_scrolls': 6, 'aggregator_days': 2,
+               'aggregator_timeout_sec': 420, 'recruiters_timeout_sec': 1500}
+        lp.collect(cfg, Path('.'), lambda *_: False, None, request=request, now=NOW)
+        agg, olga = commands
+        self.assertEqual((agg['max_posts'], agg['max_scrolls'], agg['days'], agg['timeout_sec']), (30, 6, 2, 420))
+        self.assertEqual((olga['max_posts'], olga['max_scrolls'], olga['timeout_sec']), (5, 0, 45))
+
     def test_only_posts_from_earlier_runs_are_boundaries(self):
         commands = []
 

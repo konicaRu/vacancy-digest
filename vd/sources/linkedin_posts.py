@@ -84,14 +84,17 @@ def plain_warning(warnings):
         incomplete=re.match(r'неполных постов (\d+)',msg)
         if msg.startswith(('ссылка:','полный текст:')) or 'данные' in msg and label.startswith('Публикация'):skipped+=1
         elif incomplete:skipped+=int(incomplete.group(1))
-        elif recruiter or PARTIAL.search(msg):
-            names=recruiters if recruiter else unfinished
+        elif PARTIAL.search(msg) and not 'бюджет рекрутеров' in msg:
+            # страница прочитана, но не до конца (лимит карточек/времени) — не «не удалось посмотреть» (10.12)
+            name=f"страница {label.removeprefix('рекрутер: ')}" if recruiter else f'«{label}»'
+            if name not in unfinished:unfinished.append(name)
+        elif recruiter:
             name=label.removeprefix('рекрутер: ')
-            if name not in names:names.append(name)
+            if name not in recruiters:recruiters.append(name)
         else:other+=1
     parts=[]
     if skipped:parts.append(f'пропущено постов: {skipped} — LinkedIn не дал взять их ссылку или полный текст')
-    if unfinished:parts.append('просмотрены не до конца поиски '+', '.join(f'«{n}»' for n in unfinished))
+    if unfinished:parts.append('просмотрены не до конца: '+', '.join(unfinished))
     if recruiters:parts.append('не удалось посмотреть рекрутеров: '+', '.join(recruiters))
     if other:parts.append(f'других сбоев: {other}')
     return ('LinkedIn прочитан не полностью: '+'; '.join(parts)+'. Пропущенное программа попробует взять '
@@ -242,9 +245,15 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
             if time.monotonic()>recruiters_deadline: raise TimeoutError('Исчерпан бюджет рекрутеров LinkedIn')
         except (ValueError,TimeoutError) as exc:
             counts['errors']+=1;warnings.append((label,f'{type(exc).__name__}: {exc}'));continue
-        take(label,{'action':'scan_profile','profile':url,'days':days,
-                    'max_posts':cfg.get('max_posts_per_recruiter',5),'max_scrolls':0,
-                    'timeout_sec':min(cfg.get('recruiter_timeout_sec',25),
+        # Агрегатор (aggregator: true) публикует ~20 постов в сутки — читаем все за сутки, с прокруткой (10.12)
+        aggregator=isinstance(entry,dict) and entry.get('aggregator') is True
+        take(label,{'action':'scan_profile','profile':url,
+                    'days':cfg.get('aggregator_days',2) if aggregator else days,
+                    'max_posts':cfg.get('aggregator_max_posts',30) if aggregator
+                                else cfg.get('max_posts_per_recruiter',5),
+                    'max_scrolls':cfg.get('aggregator_max_scrolls',6) if aggregator else 0,
+                    'timeout_sec':min(cfg.get('aggregator_timeout_sec',420) if aggregator
+                                      else cfg.get('recruiter_timeout_sec',25),
                                       max(1,int(recruiters_deadline-time.monotonic())))},counts)
     for key,row in posts.items():
         try:

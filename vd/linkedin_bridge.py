@@ -111,4 +111,7 @@ class BrowserBridge:
     def request(self,command):
         with self._request_lock():
             self._ensure()
-            return self._send(command,self.cfg.get('request_timeout_sec',120))
+            # долгая команда (агрегатор до 420 с, 10.12) ждёт свой срок + запас на загрузку страницы
+            wait=self.cfg.get('request_timeout_sec',120)
+            if command.get('timeout_sec'):wait=max(wait,int(command['timeout_sec'])+50)
+            return self._send(command,wait)

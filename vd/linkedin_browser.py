@@ -52,7 +52,7 @@ def _copied_link():
     try:
         handle=user.GetClipboardData(13)
         pointer=kernel.GlobalLock(handle) if handle else None
-        return public_link(ctypes.wstring_at(pointer)) if pointer else None
+        return ctypes.wstring_at(pointer) if pointer else ''
     finally:
         if pointer:kernel.GlobalUnlock(handle)
         user.CloseClipboard()
@@ -80,7 +80,7 @@ def _permalink(page,card):
     copy_link=page.get_by_text(re.compile(r'^(Скопировать ссылку на публикацию|Copy link to post)$',re.I))
     try:
         try:
-            copy_link.wait_for(state='visible',timeout=800)
+            copy_link.wait_for(state='visible',timeout=MENU_MS)  # 10.12: было 0,8 с — меню не успевало открыться
         except Exception:
             # The menu may appear just after the wait timed out. Reset it before
             # retrying: clicking an already open menu button would close it.
@@ -90,11 +90,19 @@ def _permalink(page,card):
     except Exception as exc:
         raise RuntimeError('Нет команды копирования ссылки; меню: '+_menu_items(page)+'; '
                            +str(exc).replace('\n',' ')[:300]) from exc
-    until=time.monotonic()+3
-    while _clipboard_sequence()==sequence and time.monotonic()<until:page.wait_for_timeout(100)
-    if _clipboard_sequence()==sequence:raise RuntimeError('Не удалось скопировать ссылку поста')
-    link=_copied_link()
-    if not link:raise RuntimeError('Скопирована не публичная ссылка LinkedIn')
+    # Ждём ссылку LinkedIn в буфере. Чужой текст (другая программа успела записать в буфер, 10.12) —
+    # не ответ: ждём дальше. Содержимое буфера в лог не пишем — там могут быть личные данные.
+    until=time.monotonic()+5;link=None;foreign=False
+    while time.monotonic()<until:
+        current=_clipboard_sequence()
+        if current!=sequence:
+            sequence=current;link=public_link(_copied_link())
+            if link:break
+            foreign=True
+        page.wait_for_timeout(100)
+    if not link:
+        raise RuntimeError('Не удалось скопировать ссылку поста'
+                           +(': буфер обмена занят другой программой' if foreign else ''))
     if urlsplit(link).hostname!='lnkd.in':return post_identity(link)
     detail=page.context.new_page()
     try:
@@ -103,6 +111,13 @@ def _permalink(page,card):
     finally:
         detail.close()
         page.bring_to_front()
+
+
+# Спокойный темп (10.12, просьба пользователя): страница и каждый пост успевают прогрузиться
+SETTLE_MS=5000   # после открытия страницы, до первого поста
+CARD_MS=2000     # перед каждым постом: прокрутить к нему и дать отрисоваться
+SCROLL_MS=4000   # после прокрутки ленты — подгрузка следующих постов
+MENU_MS=2500     # меню поста: ждать пункт «Скопировать ссылку», прежде чем открыть меню заново
 
 
 def _main(page,path='/search/results/content/',allow_empty=False):
@@ -147,11 +162,13 @@ def scan(page,command):
     main=_main(page,urlsplit(url).path,allow_empty=profile)
     if main is None:
         return {'posts':[],'complete':True,'scanned':0,'seen':0,'errors':[],'undated':0,'empty':True}
+    page.wait_for_timeout(SETTLE_MS)
     if not main.locator('[data-testid="expandable-text-box"]').count() and re.search(
             'Поиск не дал результатов|No results found|No results',main.inner_text()):
         return {'posts':[],'complete':True,'scanned':0,'errors':[]}
-    limit=max(1,min(int(command.get('max_posts',8)),20))
-    max_scrolls=max(0,min(int(command.get('max_scrolls',1)),3))
+    # потолки: 30 новых постов и 6 прокруток — для агрегаторов (~20+ постов в сутки, 10.12)
+    limit=max(1,min(int(command.get('max_posts',8)),30))
+    max_scrolls=max(0,min(int(command.get('max_scrolls',1)),6))
     seen=set(command.get('seen_ids',[]));visited=set();posts=[];errors=[];scanned=0;known=0
     # Posts read in earlier runs. In newest-first results (search, a person's activity) the first such post
     # is a boundary: everything below it was read before (01.12). Posts found earlier in this run are not.
@@ -173,6 +190,11 @@ def scan(page,command):
             if card.get_attribute('componentkey'):
                 # Search cards can reorder after a new-tab visit. Never bind text to an nth index.
                 card=main.locator('[role="listitem"][componentkey='+json.dumps(token)+']')
+            try:
+                card.scroll_into_view_if_needed(timeout=5000)
+            except Exception:
+                pass  # пост уже на экране или ушёл из выдачи — дальше это видно по чтению текста
+            page.wait_for_timeout(CARD_MS)
             first=card.locator('[data-testid="expandable-text-box"]').nth(0).inner_text(timeout=5000)
             posted=relative_date(card.inner_text().split(first[:50],1)[0],datetime.now())
             if posted is None and profile:
@@ -229,7 +251,7 @@ def scan(page,command):
                 }
                 document.scrollingElement.scrollTop=document.scrollingElement.scrollHeight;
             }""")
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(SCROLL_MS)
     if profile:
         # A person's page read up to an old post is complete; a company page is bounded by its limits.
         if not reached_old and len(posts)>=limit:errors.append(f'Достигнут лимит {limit} карточек профиля')
