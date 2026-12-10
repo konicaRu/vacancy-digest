@@ -368,6 +368,17 @@ class Store:
             "ORDER BY 1", (since, since)
         ).fetchall()
 
+    def delivered_failures(self, limit: int = 30) -> list[tuple[str, dict, dict]]:
+        """Прошлые выпуски, ушедшие письмом (новые первыми): (начало, непрочитанные источники, прочитанные).
+        Для блока «Повторяется — нужно чинить» (10.12)."""
+        rows = self.conn.execute("SELECT started_at, stats_json FROM runs WHERE status IN ('sent', 'empty') "
+                                 "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        history = []
+        for started, raw in rows:
+            stats = json.loads(raw or "{}")
+            history.append((started, stats.get("failed") or {}, stats.get("read") or {}))
+        return history
+
     def sends_in_slot(self, now: datetime, evening_hour: int = 17) -> int:
         """Сколько писем уже ушло в этот выпуск (повторные — через --force)."""
         evening = now.hour >= evening_hour

@@ -57,7 +57,7 @@ def explain_error(err: str) -> str:
     if m := re.search(r"\b([45]\d\d)\b (?:Client|Server) Error", e):
         return f"сайт ответил ошибкой {m.group(1)}"
     if re.search(r"[а-яё]", e, re.I) and not re.search(r"HTTPSConnectionPool|Errno", e):
-        return e  # наши сообщения уже по-русски
+        return re.sub(r"^\w*(?:Error|Exception):\s*", "", e)  # наши сообщения уже по-русски; без «SourceError:» (10.12)
     return f"техническая ошибка ({e.split(':', 1)[0][:40]}) — подробности в logs/run.log"
 
 
@@ -77,6 +77,37 @@ def _failed_summary(failed: dict[str, str], read_stats: dict) -> tuple[str, set[
         if s not in grouped:
             parts.append(f"Не удалось прочитать {source_name(s)}: {explain_error(failed[s])}.")
     return " ".join(parts), grouped
+
+
+def _failure_keys(failed: dict[str, str], read_stats: dict) -> dict[str, str]:
+    """Непрочитанные источники выпуска; если не прочитан ни один канал Telegram — это одна проблема «tg:*»."""
+    tg_failed = [s for s in failed if s.startswith("tg:")]
+    if len(tg_failed) >= 2 and not any(s.startswith("tg:") for s in read_stats):
+        return {"tg:*": failed[tg_failed[0]], **{s: e for s, e in failed.items() if not s.startswith("tg:")}}
+    return dict(failed)
+
+
+def repeated_failures(failed: dict[str, str], read_stats: dict, history: list, need: int = 2) -> list[tuple]:
+    """Источники, не прочитанные `need`+ выпусков подряд (включая этот): (название, сколько, с какого дня, причина).
+    history — прошлые выпуски, новые первыми: (начало ISO, failed, read)."""
+    current = _failure_keys(failed, read_stats)
+    past = [(started, _failure_keys(f, r)) for started, f, r in history]
+    out = []
+    for key, err in current.items():
+        count, since = 1, None
+        for started, keys in past:
+            if key not in keys:
+                break
+            count, since = count + 1, started
+        if count >= need:
+            name = "Telegram (все каналы)" if key == "tg:*" else source_name(key)
+            out.append((name, count, f"{since[8:10]}.{since[5:7]}", explain_error(err)))
+    return out
+
+
+def _repeated_line(r: tuple) -> str:
+    name, count, since, reason = r
+    return f"{name} — не читается {count} выпуска подряд (с {since}): {reason}"
 
 
 def _meta(v: Verdict) -> str:
@@ -193,7 +224,8 @@ def build(verdicts: list[Verdict], read_stats: dict, failed: dict[str, str],
           mark_link=None, marked: list[dict] | None = None,
           warnings: dict[str, str] | None = None,
           duplicate_info: dict | None = None,
-          source_info: dict | None = None) -> tuple[str, str, str]:
+          source_info: dict | None = None,
+          repeated: list[tuple] | None = None) -> tuple[str, str, str]:
     """Возвращает (тема, html, текст). Вакансиям проставляет сквозные номера (v.num).
     tag — метка выпуска («vd-20261020-am»); код вакансии — f"{tag}-{num}". mark_link(код) → ссылка
     «Откликнулся» под вакансией; marked — вакансии, отмеченные с прошлого письма (подтверждение вверху)."""
@@ -267,6 +299,10 @@ def build(verdicts: list[Verdict], read_stats: dict, failed: dict[str, str],
                           f'<td style="padding:2px 12px;">{cell}</td></tr>')
 
     warn = ""
+    if repeated:
+        warn += ('<div style="background:#8a1f1f;color:#fff;padding:8px 12px;margin:12px 0;font-size:13px;">'
+                 '<b>Повторяется — нужно чинить:</b><br>'
+                 + "<br>".join(escape(_repeated_line(r)) for r in repeated) + '</div>')
     if failed:
         warn += ('<div style="background:#fdecec;color:#8a1f1f;padding:8px 12px;margin:12px 0;font-size:13px;">'
                  + escape(_failed_summary(failed, read_stats)[0]) +
@@ -332,6 +368,8 @@ def build(verdicts: list[Verdict], read_stats: dict, failed: dict[str, str],
 
     # --- текстовая версия ---
     lines = [f"Вакансии на {run_date:%d.%m.%Y}", ""]
+    if repeated:
+        lines += ["Повторяется — нужно чинить:"] + [_repeated_line(r) for r in repeated] + [""]
     if failed:
         lines += [_failed_summary(failed, read_stats)[0], ""]
     lines += [f"{source_name(s)}: {w}." for s, w in (warnings or {}).items()]

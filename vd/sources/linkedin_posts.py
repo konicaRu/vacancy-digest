@@ -1,6 +1,7 @@
 """Bounded browser-backed LinkedIn Posts; no authentication automation or mail access."""
 from __future__ import annotations
 
+import logging
 import re
 import time
 from datetime import datetime
@@ -10,6 +11,8 @@ from urllib.parse import unquote, urlsplit, parse_qs
 import yaml
 
 from ..models import Item, SourceResult
+
+log=logging.getLogger('digest')
 
 SOURCE = 'linkedin:posts'
 ROLE = re.compile(r'(?:(?:senior|middle\+?|junior|lead|intern|trainee|старший|ведущий|младший)\s+)?'
@@ -54,6 +57,9 @@ def post_identity(url):
     text=unquote(parse_qs(p.query).get('highlightedUpdateUrn',[''])[0])
     if not p.path.startswith(('/posts/','/feed/update/')):
         raise ValueError('Нет постоянного ID публикации')
+    group=re.fullmatch(r'/feed/update/urn:li:groupPost:(\d+)-(\d{15,22})/?',unquote(p.path))
+    if group:  # пост в группе LinkedIn (10.12): ссылка без utm и личного rcm
+        return group.group(2),f'https://www.linkedin.com/feed/update/urn:li:groupPost:{group.group(1)}-{group.group(2)}/'
     match=re.search(r'urn:li:activity:(\d{15,22})',text)
     if match:
         key=match.group(1)
@@ -65,6 +71,43 @@ def post_identity(url):
         return key,f'https://www.linkedin.com/feed/update/urn:li:activity:{key}/'
     # номер ugcPost/share — не activity: ссылка на сам пост, без utm и личного rcm (03.12)
     return key,'https://www.linkedin.com'+p.path
+
+
+PARTIAL=re.compile(r'частичная выдача|Достигнут лимит|Исчерпан бюджет',re.I)
+
+
+def plain_warning(warnings):
+    """(запрос/рекрутер, техническая ошибка) → короткое объяснение для письма (10.12); подробности — в логе."""
+    skipped=0;unfinished=[];recruiters=[];other=0
+    for label,msg in warnings:
+        recruiter=label.startswith('рекрутер: ')
+        incomplete=re.match(r'неполных постов (\d+)',msg)
+        if msg.startswith(('ссылка:','полный текст:')) or 'данные' in msg and label.startswith('Публикация'):skipped+=1
+        elif incomplete:skipped+=int(incomplete.group(1))
+        elif recruiter or PARTIAL.search(msg):
+            names=recruiters if recruiter else unfinished
+            name=label.removeprefix('рекрутер: ')
+            if name not in names:names.append(name)
+        else:other+=1
+    parts=[]
+    if skipped:parts.append(f'пропущено постов: {skipped} — LinkedIn не дал взять их ссылку или полный текст')
+    if unfinished:parts.append('просмотрены не до конца поиски '+', '.join(f'«{n}»' for n in unfinished))
+    if recruiters:parts.append('не удалось посмотреть рекрутеров: '+', '.join(recruiters))
+    if other:parts.append(f'других сбоев: {other}')
+    return ('LinkedIn прочитан не полностью: '+'; '.join(parts)+'. Пропущенное программа попробует взять '
+            'в следующем выпуске. Технические подробности — в logs/run.log.')
+
+
+def plain_failure(warnings):
+    """Почему LinkedIn не прочитан совсем — одной понятной фразой (10.12)."""
+    text=' '.join(m for _,m in warnings)
+    if re.search(r'ручной вход|защитную страницу|manual login',text,re.I):
+        reason='нужно войти в LinkedIn вручную в окне браузера программы'
+    elif re.search(r'ERR_|net::|Timeout|TimeoutError',text):
+        reason='сайт не открылся — нет связи или не успел подключиться VPN'
+    else:
+        reason='сбой браузера'
+    return f'LinkedIn не прочитан: {reason}. Технические подробности — в logs/run.log.'
 
 
 def normalize_post(post):
@@ -160,8 +203,8 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
             counts['viewed']=response.get('scanned',0)
             counts['seen']=response.get('seen',0)
             if response.get('undated'): counts['undated']=response['undated']
-            if not response.get('complete',False): warnings.append(f'{label}: частичная выдача')
-            for error in response.get('errors',[]): warnings.append(f'{label}: {error}');counts['errors']+=1
+            if not response.get('complete',False): warnings.append((label,'частичная выдача'))
+            for error in response.get('errors',[]): warnings.append((label,error));counts['errors']+=1
             for row in response.get('posts',[]):
                 try: key,url=post_identity(row['url'])
                 except (ValueError,KeyError): counts['incomplete']+=1;continue
@@ -171,15 +214,15 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
                     posts[key]['tags'].append(label)
                     continue
                 row=dict(row,url=url,tags=[label]);posts[key]=row;counts['new']+=1
-            if counts['incomplete']:warnings.append(f'{label}: неполных постов {counts["incomplete"]}')
+            if counts['incomplete']:warnings.append((label,f'неполных постов {counts["incomplete"]}'))
         except Exception as exc:
-            counts['errors']+=1;warnings.append(f'{label}: {type(exc).__name__}: {str(exc)[:160]}')
+            counts['errors']+=1;warnings.append((label,f'{type(exc).__name__}: {str(exc)[:160]}'))
 
     for tag in tags:
         counts={'viewed':0,'new':0,'seen':0,'incomplete':0,'errors':0}
         stats['tags'][tag]=counts
         if time.monotonic()>deadline:
-            counts['errors']+=1;warnings.append(f'{tag}: TimeoutError: Исчерпан бюджет LinkedIn');continue
+            counts['errors']+=1;warnings.append((tag,'TimeoutError: Исчерпан бюджет LinkedIn'));continue
         take(tag,{'action':'scan_posts','hashtag':tag,'days':cfg.get('search_days',days),
                   'max_posts':cfg.get('max_posts_per_tag',8),
                   'max_scrolls':cfg.get('max_scrolls_per_tag',1),
@@ -198,7 +241,7 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
             profile_page(url)
             if time.monotonic()>recruiters_deadline: raise TimeoutError('Исчерпан бюджет рекрутеров LinkedIn')
         except (ValueError,TimeoutError) as exc:
-            counts['errors']+=1;warnings.append(f'{label}: {type(exc).__name__}: {exc}');continue
+            counts['errors']+=1;warnings.append((label,f'{type(exc).__name__}: {exc}'));continue
         take(label,{'action':'scan_profile','profile':url,'days':days,
                     'max_posts':cfg.get('max_posts_per_recruiter',5),'max_scrolls':0,
                     'timeout_sec':min(cfg.get('recruiter_timeout_sec',25),
@@ -207,13 +250,14 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
         try:
             items=normalize_post(row)
         except (ValueError, TypeError, KeyError) as exc:
-            warnings.append(f'Публикация {key}: неполные данные ({type(exc).__name__})')
+            warnings.append((f'Публикация {key}',f'неполные данные ({type(exc).__name__})'))
             continue
         for item in items:item.discovery_tags=row['tags']
         result.items.extend(items)
         result.seen_ids.append(key)
     stats['unique_posts']=len(posts);result.stats=stats
-    if not successful: result.error='LinkedIn не прочитан: '+'; '.join(warnings)[:1000]
-    elif warnings: result.warning='; '.join(warnings)[:1400]
+    if warnings: log.warning('LinkedIn, подробности: %s','; '.join(f'{l}: {m}' for l,m in warnings))
+    if not successful: result.error=plain_failure(warnings)
+    elif warnings: result.warning=plain_warning(warnings)
     else: result.new_bookmark=now.isoformat(timespec='seconds')
     return result

@@ -193,7 +193,8 @@ def run(args) -> int:
     except UserStop as stop:
         now = _now()
         until = _stop_run(store, stop.action, now)
-        following = "вечерним" if now.hour < _evening_hour(cfg) else "утренним"
+        following = ("вечерним" if now.hour < _evening_hour(cfg) and cfg.get("run", {}).get("evening_letters", False)
+                     else "следующим утренним")
         close_status(_monitor_dir(), True, f"Выпуск отложен до {until:%H:%M}" if until else "Выпуск пропущен",
                      f"Следующая попытка в {until:%H:%M}" if until else f"Всё новое придёт {following} выпуском")
         return 0
@@ -334,6 +335,10 @@ def _run(args, cfg: dict, store: Store) -> int:
     now = _now()
     evening_hour = cfg.get("run", {}).get("evening_hour", 17)
     slot = "pm" if now.hour >= evening_hour else "am"
+    if slot == "pm" and not cfg.get("run", {}).get("evening_letters", False) and not (args.force or args.dry_run):
+        # решение 09.12: вечером писем нет (вход в Windows вечером тоже) — всё новое придёт утренним письмом
+        log.info("Вечером писем нет — всё новое придёт утренним выпуском (вручную: --force)")
+        return 0
     if cfg.get("run", {}).get("once_per_slot", True) and store.sent_in_slot(now, evening_hour) and not (args.force or args.dry_run):
         log.info("%s выпуск уже отправлен — выхожу (для повторной отправки: --force)",
                  {"am": "Утренний", "pm": "Вечерний"}[slot])
@@ -473,8 +478,12 @@ def _run(args, cfg: dict, store: Store) -> int:
     duplicate_stats['successful_observations_before'] = store.duplicate_observation_count()
     resend = store.sends_in_slot(now, evening_hour)  # --force в уже отправленный выпуск → свои коды (am2, am3…)
     tag = f"vd-{now:%Y%m%d}-{slot}{resend + 1 if resend else ''}"
+    repeated = digest.repeated_failures(failed, dict(read_stats), store.delivered_failures(),
+                                        cfg.get("run", {}).get("repeat_alert", 2))
+    for name, count, since, reason in repeated:
+        log.warning("Повторяется — нужно чинить: %s, %s выпуска подряд с %s: %s", name, count, since, reason)
     subject, html, text = digest.build(
-        verdicts, dict(read_stats), failed, llm_info, run_date=now.date(), issue=ISSUE_RU[slot],
+        verdicts, dict(read_stats), failed, llm_info, run_date=now.date(), issue=ISSUE_RU[slot], repeated=repeated,
         bundle_info=bundle_info, tag=tag, marked=marked, warnings=warnings, duplicate_info=duplicate_stats,
         source_info=source_info,
         mark_link=(lambda code, label: mark_link(marks_cfg, code, label)) if marks_cfg.get("enabled") else None)
