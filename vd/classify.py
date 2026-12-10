@@ -58,7 +58,7 @@ REMOTE_DENIED = re.compile(
     r'(?:\s+(?:работ\w*|формат\w*|режим\w*|work|is|are)){0,3}\s*[:—-]?\s*'
     r'(?:не\s+(?:предусмотр\w*|доступ\w*|возмож\w*|разреш\w*|предлага\w*|предполага\w*|рассматрива\w*)'
     r'|невозмож\w*|запрещ\w*|нет\b|unavailable\b|not\s+(?:available|allowed|supported|possible|offered|provided|permitted))'
-    r'|(?:нет(?:\s+возможност\w*)?|без)\s+(?:удал[её]н\w*|дистанцион\w*)'
+    r'|(?:нет|без)(?:\s+(?:возможност|формат|вариант|опци)\w*)?\s+(?:удал[её]н\w*|дистанцион\w*)'
     r'|не\s+(?:(?:предлага\w*|предоставля\w*|рассматрива\w*)\s+)?(?:удал[её]н\w*|дистанцион\w*)'
     r'|(?:no|not)\s+(?:fully\s+)?remote\b', re.I)
 TERRITORY = re.compile(
@@ -74,6 +74,8 @@ RF_TERRITORY = re.compile(r'\b(?:рф|росси\w*|russia|russian federation)\b
 FOREIGN_TERRITORY = re.compile(
     r'\b(?:eu|eea|europe|армени\w*|armenia|казахстан\w*|kazakhstan|грузи\w*|georgia|'
     r'беларус\w*|belarus|серби\w*|serbia|кипр\w*|cyprus|ес|евросоюз\w*|европ\w*)\b', re.I)
+# «работа полностью / только / исключительно из офиса» — сильнее слова «удалёнка» рядом (письмо 10.12, Алматы)
+OFFICE_ONLY = re.compile(r'(?<!не\s)(?:только|полностью|исключительно)\s+(?:из|в)\s+офис', re.I)
 OFFICE = re.compile(r"\bофис|гибрид|hybrid|onsite|on-site", re.I)
 # гибрид с обязательными днями в офисе — не удалёнка, даже если рядом «1 день удалённо» (решение 25.11)
 _DAYS = r'(?:\d|один|одного|два|двух|три|трёх|трех|четыре|пять)'
@@ -141,7 +143,7 @@ def _remote_restriction(text: str) -> Optional[str]:
         return "no"
     if RELOC.search(text) and not NO_RELOC.search(text):
         return "no"
-    if REMOTE_DENIED.search(text):
+    if REMOTE_DENIED.search(text) or OFFICE_ONLY.search(text):
         return "no"
     for match in [*TERRITORY.finditer(text), *TERRITORY_SUFFIX.finditer(text), *TERRITORY_PLAIN.finditer(text)]:
         where = match.group(1)
