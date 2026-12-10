@@ -54,6 +54,24 @@ class RemoteTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(remote_of(text), expected)
 
+    def test_office_only_with_denied_remote_format_is_not_remote(self):
+        # письмо 10.12: «Middle Data-Аналитик», Алматы — попал в «удалённо из РФ» из-за слова «удаленки»
+        post = ("Middle Data-Аналитик\nУсловия:\n• Работа полностью из офиса города Алматы, "
+                "нет формата удаленки или гибрида")
+        cases = {
+            post: "no",
+            "Формат: только в офисе, Москва": "no",
+            "Работаем исключительно из офиса": "no",
+            "Нет варианта удалённой работы": "no",
+            "Без возможности удалённой работы": "no",
+            "Работа полностью из офиса в Ереване. Канал вакансий на удалёнке": "no",
+            "Полностью удалённо, офис по желанию": "yes",
+            "Удалёнка или гибрид — на выбор": "yes",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(remote_of(text), expected)
+
     def test_hybrid_with_required_office_days_is_not_remote(self):
         # Банки.ру «Аналитик CRM» (25.11): слово «удаленно» есть, но 4 дня в офисе обязательны.
         cases = {
