@@ -164,8 +164,10 @@ def collect_all(cfg: dict, store: Store, fetch, slot: str = "am", dry_run: bool 
     if posts_cfg.get('enabled') and (dry_run or not posts_start or _now().date().isoformat() >= str(posts_start)):
         progress.source(digest.source_name(linkedin_posts.SOURCE))
         try:
+            last = store.delivered_failures(1)  # окно агрегаторов — от последнего отправленного письма (15.12)
             res = linkedin_posts.collect(posts_cfg, ROOT, store.is_seen,
-                store.get_bookmark(linkedin_posts.SOURCE), seen_ids=store.seen_ids_for(linkedin_posts.SOURCE))
+                store.get_bookmark(linkedin_posts.SOURCE), seen_ids=store.seen_ids_for(linkedin_posts.SOURCE),
+                last_issue=last[0][0] if last else None)
         except Exception as exc:
             res = SourceResult(linkedin_posts.SOURCE, error=f'{type(exc).__name__}: {exc}')
         log.info('linkedin:posts: новых вакансий %s%s', len(res.items), f', ОШИБКА: {res.error}' if res.error else '')
