@@ -378,13 +378,13 @@ sources:
     recruiters_file: "data/linkedin-recruiters.yaml"
     max_posts_per_recruiter: 5
     recruiter_timeout_sec: 45     # 10.12: спокойный темп — 5 с на прогрузку страницы и 2 с перед каждым постом
-    recruiters_timeout_sec: 1500  # 10.12: было 420; с паузами 42 аккаунта ≈ 10–13 мин + агрегаторы за сутки
+    recruiters_timeout_sec: 1800  # 10.12: было 420; с паузами 42 аккаунта ≈ 10–13 мин + агрегаторы за сутки
     # Агрегаторы (в списке рекрутеров — aggregator: true; my-vacancy, JobSignal.me): ~20 постов в сутки,
     # читаются все за последние сутки с прокруткой, а не 3 последних (10.12, решение пользователя)
-    aggregator_max_posts: 30      # новых постов; потолок в коде — 30
-    aggregator_max_scrolls: 6     # потолок в коде — 6
-    aggregator_days: 2            # посты старше — пропуск по дате, без открытия
-    aggregator_timeout_sec: 420   # проба 10.12: 20 постов ≈ 100 с; утром ещё и вчерашние, уже прочитанные
+    aggregator_max_posts: 60      # новых постов; потолок в коде — 60 (11.12: 30 не хватило — накопилось с прошлых дней)
+    aggregator_max_scrolls: 10    # потолок в коде — 10
+    aggregator_days: 2            # минимум; окно растёт до последнего полного выпуска (выходные), максимум 7
+    aggregator_timeout_sec: 600   # проба 10.12: 30 постов ≈ 143 с
     request_timeout_sec: 125
     total_timeout_sec: 1000
     total_timeout_by_date:

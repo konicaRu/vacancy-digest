@@ -192,8 +192,16 @@ class ParsingTests(unittest.TestCase):
         self.assertIn('logs/run.log',text)
         partial=lp.plain_warning([('рекрутер: MY.VACANCY','частичная выдача'),
                                   ('рекрутер: MY.VACANCY','Достигнут лимит 20 карточек профиля')])
-        self.assertIn('страница MY.VACANCY',partial)
+        self.assertIn('страница MY.VACANCY — упёрлись в предел: 20 новых постов за выпуск',partial)
         self.assertNotIn('не удалось посмотреть',partial)
+        # 11.12: причина должна быть в письме, а не только в логе
+        slow=lp.plain_warning([('вакансия аналитик данных','частичная выдача'),
+                               ('вакансия аналитик данных','Исчерпан бюджет времени тега')])
+        self.assertIn('«вакансия аналитик данных» — не хватило отведённого времени',slow)
+        scroll=lp.plain_warning([('#vacancy','Достигнут лимит прокруток; полнота выдачи не подтверждена')])
+        self.assertIn('лента длиннее, чем программа прокручивает',scroll)
+        vague=lp.plain_warning([('рекрутер: X','частичная выдача')])
+        self.assertIn('страница X',vague)
 
     def test_failure_reason_is_plain(self):
         login=lp.plain_failure([('#hiring','RuntimeError: LinkedIn требует ручной вход или показал защитную страницу')])

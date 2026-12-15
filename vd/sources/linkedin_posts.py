@@ -1,7 +1,9 @@
 """Bounded browser-backed LinkedIn Posts; no authentication automation or mail access."""
 from __future__ import annotations
 
+import hashlib
 import logging
+import math
 import re
 import time
 from datetime import datetime
@@ -76,25 +78,41 @@ def post_identity(url):
 PARTIAL=re.compile(r'частичная выдача|Достигнут лимит|Исчерпан бюджет',re.I)
 
 
+def _partial_reason(msg):
+    """Почему страница или поиск прочитаны не до конца — для письма (11.12)."""
+    if m:=re.search(r'Достигнут лимит (\d+) карточ',msg):return f'упёрлись в предел: {m.group(1)} новых постов за выпуск'
+    if 'лимит прокруток' in msg:return 'лента длиннее, чем программа прокручивает'
+    if 'бюджет времени' in msg:return 'не хватило отведённого времени'
+    if 'Исчерпан бюджет LinkedIn' in msg:return 'не хватило общего времени на LinkedIn'
+    return ''
+
+
+def text_mark(text):
+    """Отпечаток поста по началу текста (как он виден в ленте): узнать уже прочитанный пост без копирования ссылки."""
+    return 'txt:'+hashlib.sha1(re.sub(r'\s+',' ',text or '').strip()[:300].encode('utf-8')).hexdigest()[:20]
+
+
 def plain_warning(warnings):
     """(запрос/рекрутер, техническая ошибка) → короткое объяснение для письма (10.12); подробности — в логе."""
-    skipped=0;unfinished=[];recruiters=[];other=0
+    skipped=0;unfinished={};recruiters=[];other=0
     for label,msg in warnings:
         recruiter=label.startswith('рекрутер: ')
         incomplete=re.match(r'неполных постов (\d+)',msg)
         if msg.startswith(('ссылка:','полный текст:')) or 'данные' in msg and label.startswith('Публикация'):skipped+=1
         elif incomplete:skipped+=int(incomplete.group(1))
         elif PARTIAL.search(msg) and not 'бюджет рекрутеров' in msg:
-            # страница прочитана, но не до конца (лимит карточек/времени) — не «не удалось посмотреть» (10.12)
+            # страница прочитана, но не до конца — с причиной (10.12, 11.12)
             name=f"страница {label.removeprefix('рекрутер: ')}" if recruiter else f'«{label}»'
-            if name not in unfinished:unfinished.append(name)
+            reason=_partial_reason(msg)
+            if name not in unfinished or (reason and not unfinished[name]):unfinished[name]=reason
         elif recruiter:
             name=label.removeprefix('рекрутер: ')
             if name not in recruiters:recruiters.append(name)
         else:other+=1
     parts=[]
     if skipped:parts.append(f'пропущено постов: {skipped} — LinkedIn не дал взять их ссылку или полный текст')
-    if unfinished:parts.append('просмотрены не до конца: '+', '.join(unfinished))
+    if unfinished:parts.append('просмотрены не до конца: '+'; '.join(n+(f' — {r}' if r else '')
+                                                                    for n,r in unfinished.items()))
     if recruiters:parts.append('не удалось посмотреть рекрутеров: '+', '.join(recruiters))
     if other:parts.append(f'других сбоев: {other}')
     return ('LinkedIn прочитан не полностью: '+'; '.join(parts)+'. Пропущенное программа попробует взять '
@@ -174,7 +192,7 @@ def filter_reason(item):
     return ''
 
 
-def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=None):
+def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=None, last_issue=None):
     now=now or datetime.now()
     result=SourceResult(SOURCE)
     tags=unique_tags(cfg.get('hashtags',[]))
@@ -191,6 +209,9 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
         from ..linkedin_bridge import BrowserBridge
         request=BrowserBridge(root,cfg).request
     posts={};successful=0;warnings=[]
+    # отпечатки текста (txt:…) хранятся среди просмотренных ID, но в браузер уходят отдельно (15.12)
+    marks=[s for s in seen_ids or [] if s.startswith('txt:')]
+    ids=[s for s in seen_ids or [] if not s.startswith('txt:')]
     timeout=cfg.get('total_timeout_by_date',{}).get(now.date().isoformat(),cfg.get('total_timeout_sec',360))
     deadline=time.monotonic()+timeout
     stats={'tags':{},'unique_posts':0}
@@ -200,8 +221,8 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
         """One browser request; its new complete posts are merged under `label`."""
         nonlocal successful
         try:
-            response=request(dict(command,seen_ids=list(set(seen_ids or []) | set(posts)),
-                                  known_ids=list(seen_ids or [])))
+            response=request(dict(command,seen_ids=list(set(ids) | set(posts)),known_ids=list(ids),seen_marks=marks))
+            result.seen_ids.extend(response.get('known_marks',[]))
             successful+=1
             counts['viewed']=response.get('scanned',0)
             counts['seen']=response.get('seen',0)
@@ -211,7 +232,10 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
             for row in response.get('posts',[]):
                 try: key,url=post_identity(row['url'])
                 except (ValueError,KeyError): counts['incomplete']+=1;continue
-                if is_seen(SOURCE,key): counts['seen']+=1;continue
+                if is_seen(SOURCE,key):
+                    counts['seen']+=1
+                    if row.get('mark'):result.seen_ids.append(row['mark'])
+                    continue
                 if not row.get('complete'): counts['incomplete']+=1;continue
                 if key in posts:
                     posts[key]['tags'].append(label)
@@ -234,6 +258,16 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
     # Recruiters have their own budget, so hashtag searches cannot starve them (and vice versa).
     if recruiters: stats['recruiters']={}
     recruiters_deadline=time.monotonic()+cfg.get('recruiters_timeout_sec',420)
+    # Окно агрегатора — до последнего полного выпуска LinkedIn (закладка), не меньше aggregator_days, не больше 7:
+    # после выходных или неполного выпуска пропущенные посты не теряются (11.12)
+    # 15.12: от последнего отправленного письма (last_issue); закладка LinkedIn застревала при предупреждениях
+    aggregator_days=cfg.get('aggregator_days',2)
+    try:
+        start=last_issue or bookmark
+        since=(now-datetime.fromisoformat(start)).total_seconds()/86400 if start else 0
+        aggregator_days=min(7,max(aggregator_days,math.ceil(since)+1))
+    except (TypeError,ValueError):
+        pass
     for entry in recruiters:
         url=entry.get('url','') if isinstance(entry,dict) else str(entry)
         name=(entry.get('name') if isinstance(entry,dict) else None) or url
@@ -248,11 +282,11 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
         # Агрегатор (aggregator: true) публикует ~20 постов в сутки — читаем все за сутки, с прокруткой (10.12)
         aggregator=isinstance(entry,dict) and entry.get('aggregator') is True
         take(label,{'action':'scan_profile','profile':url,
-                    'days':cfg.get('aggregator_days',2) if aggregator else days,
-                    'max_posts':cfg.get('aggregator_max_posts',30) if aggregator
+                    'days':aggregator_days if aggregator else days,
+                    'max_posts':cfg.get('aggregator_max_posts',60) if aggregator
                                 else cfg.get('max_posts_per_recruiter',5),
-                    'max_scrolls':cfg.get('aggregator_max_scrolls',6) if aggregator else 0,
-                    'timeout_sec':min(cfg.get('aggregator_timeout_sec',420) if aggregator
+                    'max_scrolls':cfg.get('aggregator_max_scrolls',10) if aggregator else 0,
+                    'timeout_sec':min(cfg.get('aggregator_timeout_sec',600) if aggregator
                                       else cfg.get('recruiter_timeout_sec',25),
                                       max(1,int(recruiters_deadline-time.monotonic())))},counts)
     for key,row in posts.items():
@@ -264,6 +298,7 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
         for item in items:item.discovery_tags=row['tags']
         result.items.extend(items)
         result.seen_ids.append(key)
+        if row.get('mark'):result.seen_ids.append(row['mark'])
     stats['unique_posts']=len(posts);result.stats=stats
     if warnings: log.warning('LinkedIn, подробности: %s','; '.join(f'{l}: {m}' for l,m in warnings))
     if not successful: result.error=plain_failure(warnings)

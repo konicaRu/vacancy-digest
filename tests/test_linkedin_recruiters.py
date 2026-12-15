@@ -183,6 +183,76 @@ class ScanProfileTests(unittest.TestCase):
         self.assertEqual(main_check.call_args[0][1], '/search/results/content/')
 
 
+class KnownByTextTests(unittest.TestCase):
+    """15.12: каждый уже прочитанный пост стоил копирования ссылки (~5 с) — 98 таких съели 600 с у MY.VACANCY."""
+
+    def test_post_known_by_text_is_not_opened_and_marks_are_returned(self):
+        card_list, main_element = page_with_cards(['1 ч. •', '2 ч. •', '3 ч. •'])
+        keys = {card: str(7200000000000000000 + i) for i, card in enumerate(card_list)}
+        opened = []
+
+        def permalink(_page, card):
+            opened.append(card_list.index(card))
+            return keys[card], f'https://www.linkedin.com/feed/update/urn:li:activity:{keys[card]}/'
+        command = {'action': 'scan_profile', 'profile': COMPANY, 'max_posts': 10, 'max_scrolls': 0, 'days': 2,
+                   'timeout_sec': 60, 'seen_ids': [keys[card_list[1]]],
+                   'seen_marks': [lp.text_mark('Текст вакансии 0')]}
+        with mock.patch.object(browser, '_main', return_value=main_element), \
+             mock.patch.object(browser, '_permalink', side_effect=permalink):
+            result = browser.scan(mock.Mock(), command)
+        self.assertEqual(opened, [1, 2])                  # пост 0 узнан по тексту — меню не открывали
+        self.assertEqual(result['seen'], 2)
+        self.assertEqual(result['known_marks'], [lp.text_mark('Текст вакансии 1')])  # узнан по ссылке — запомнить текст
+        self.assertEqual(result['posts'][0]['mark'], lp.text_mark('Текст вакансии 2'))
+
+    def test_collect_sends_marks_separately_and_remembers_them(self):
+        commands = []
+        mark_old, mark_new, mark_known = lp.text_mark('a'), lp.text_mark('b'), lp.text_mark('c')
+
+        def request(command):
+            commands.append(command)
+            return {'posts': [dict(post(), mark=mark_new)], 'known_marks': [mark_known], 'complete': True,
+                    'scanned': 2, 'seen': 1, 'errors': []}
+        result = lp.collect({'recruiters': [{'name': 'Agg', 'url': COMPANY, 'aggregator': True}]}, Path('.'),
+                            lambda *_: False, None, request=request, now=NOW,
+                            seen_ids=['7000000000000000001', mark_old])
+        self.assertEqual(commands[0]['seen_marks'], [mark_old])
+        self.assertNotIn(mark_old, commands[0]['seen_ids'] + commands[0]['known_ids'])
+        self.assertIn(mark_new, result.seen_ids)
+        self.assertIn(mark_known, result.seen_ids)
+
+    def test_aggregator_window_counts_from_last_sent_letter(self):
+        # закладка LinkedIn стояла на 08.12 из-за ежедневных предупреждений → окно 7 дней → 98 старых постов
+        commands = []
+        lp.collect({'recruiters': [{'name': 'Agg', 'url': COMPANY, 'aggregator': True}], 'aggregator_days': 2},
+                   Path('.'), lambda *_: False, (NOW - timedelta(days=7)).isoformat(), now=NOW,
+                   last_issue=(NOW - timedelta(hours=23)).isoformat(),
+                   request=lambda c: commands.append(c) or {'posts': [], 'complete': True, 'errors': []})
+        self.assertEqual(commands[0]['days'], 2)
+
+
+class StaleCompanyFeedTests(unittest.TestCase):
+    def test_company_feed_of_old_posts_stops_after_two_stale_scrolls(self):
+        # 11.12: JobSignal.me — 123 карточки, все старые; лента по популярности листалась до упора
+        card_list, main_element = page_with_cards(['3 нед. •'] * 60)
+        state = {'n': 5, 'scrolls': 0}
+        cards = main_element.locator('[role="listitem"]').filter()
+        cards.count.side_effect = lambda: state['n']
+        page = mock.Mock()
+
+        def wait(ms):
+            if ms == browser.SCROLL_MS:
+                state['scrolls'] += 1; state['n'] += 5
+        page.wait_for_timeout.side_effect = wait
+        with mock.patch.object(browser, '_main', return_value=main_element), \
+             mock.patch.object(browser, '_permalink') as permalink:
+            result = browser.scan(page, {'action': 'scan_profile', 'profile': COMPANY, 'max_posts': 60,
+                                         'max_scrolls': 10, 'days': 2, 'timeout_sec': 600})
+        self.assertEqual(state['scrolls'], 1)   # первая подгрузка пустая, вторая тоже — дальше не листаем
+        self.assertEqual(result['errors'], [])
+        permalink.assert_not_called()
+
+
 class SearchExhaustedTests(unittest.TestCase):
     """26.11: у русских запросов 1–3 поста — выдача кончилась, это не «лимит прокруток»."""
 
@@ -333,6 +403,20 @@ class KnownIdsCommandTests(unittest.TestCase):
         agg, olga = commands
         self.assertEqual((agg['max_posts'], agg['max_scrolls'], agg['days'], agg['timeout_sec']), (30, 6, 2, 420))
         self.assertEqual((olga['max_posts'], olga['max_scrolls'], olga['timeout_sec']), (5, 0, 45))
+
+    def test_aggregator_window_reaches_back_to_last_complete_issue(self):
+        # 11.12: после выходных или неполного выпуска окно 2 дня теряло посты — окно до последнего полного выпуска
+        def days_for(bookmark):
+            commands = []
+            lp.collect({'recruiters': [{'name': 'Agg', 'url': COMPANY, 'aggregator': True}], 'aggregator_days': 2},
+                       Path('.'), lambda *_: False, bookmark, now=NOW,
+                       request=lambda c: commands.append(c) or {'posts': [], 'complete': True, 'errors': []})
+            return commands[0]['days']
+        self.assertEqual(days_for(None), 2)
+        self.assertEqual(days_for((NOW - timedelta(hours=20)).isoformat()), 2)
+        self.assertEqual(days_for((NOW - timedelta(days=3, hours=2)).isoformat()), 5)   # пятница → понедельник
+        self.assertEqual(days_for((NOW - timedelta(days=30)).isoformat()), 7)
+        self.assertEqual(days_for('мусор'), 2)
 
     def test_only_posts_from_earlier_runs_are_boundaries(self):
         commands = []

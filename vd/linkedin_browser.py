@@ -142,7 +142,7 @@ def _main(page,path='/search/results/content/',allow_empty=False):
 def scan(page,command):
     deadline=time.monotonic()+int(command.get('timeout_sec',75))
     page.set_default_timeout(5000)
-    from .sources.linkedin_posts import profile_page, unique_tags
+    from .sources.linkedin_posts import profile_page, text_mark, unique_tags
     days=int(command.get('days',7))
     profile='profile' in command
     if profile:
@@ -166,27 +166,30 @@ def scan(page,command):
     if not main.locator('[data-testid="expandable-text-box"]').count() and re.search(
             'Поиск не дал результатов|No results found|No results',main.inner_text()):
         return {'posts':[],'complete':True,'scanned':0,'errors':[]}
-    # потолки: 30 новых постов и 6 прокруток — для агрегаторов (~20+ постов в сутки, 10.12)
-    limit=max(1,min(int(command.get('max_posts',8)),30))
-    max_scrolls=max(0,min(int(command.get('max_scrolls',1)),6))
+    # потолки: 60 новых постов и 10 прокруток — для агрегаторов (~20 постов в сутки, после выходных ~60; 11.12)
+    limit=max(1,min(int(command.get('max_posts',8)),60))
+    max_scrolls=max(0,min(int(command.get('max_scrolls',1)),10))
     seen=set(command.get('seen_ids',[]));visited=set();posts=[];errors=[];scanned=0;known=0
     # Posts read in earlier runs. In newest-first results (search, a person's activity) the first such post
     # is a boundary: everything below it was read before (01.12). Posts found earlier in this run are not.
     boundary=set(command.get('known_ids',[])) if stop_on_old else set()
     reached_old=False;undated=0;exhausted=False;shown=None
+    # Посты прошлых выпусков узнаём по тексту, без копирования ссылки (~5 с на пост; 15.12)
+    marks=set(command.get('seen_marks',[]));known_marks=[]
     # The card limit applies to new posts only: already known cards still cost a permalink copy,
     # but must not hide fresh posts further down the results. Scrolls and the deadline bound the rest.
+    stale=0  # подряд подгрузок ленты без единого свежего поста (лента компании — по популярности, 11.12)
     for scroll in range(max_scrolls+1):
         cards=main.locator('[role="listitem"]').filter(has=page.locator('[data-testid="expandable-text-box"]'))
         if shown is not None and cards.count()<=shown:
             exhausted=True;break  # the scroll added no cards: every result has been read
-        shown=cards.count()
+        shown=cards.count();fresh=0;looked=0
         for index in range(cards.count()):
             card=cards.nth(index)
             token=card.get_attribute('componentkey') or str(index)
             if token in visited:continue
             if len(posts)>=limit or time.monotonic()>deadline:break
-            visited.add(token);scanned+=1
+            visited.add(token);scanned+=1;looked+=1
             if card.get_attribute('componentkey'):
                 # Search cards can reorder after a new-tab visit. Never bind text to an nth index.
                 card=main.locator('[role="listitem"][componentkey='+json.dumps(token)+']')
@@ -203,11 +206,19 @@ def scan(page,command):
                 if stop_on_old:
                     reached_old=True;break
                 continue
+            fresh+=1
+            mark=text_mark(first)
+            if mark in marks:
+                known+=1
+                if stop_on_old:
+                    reached_old=True;break  # выдача «сначала новые»: ниже всё читано раньше
+                continue
             stage='ссылка'
             try:
                 key,permalink=_permalink(page,card)
                 if key in seen or key in boundary:
                     known+=1
+                    known_marks.append(mark)  # в следующий раз узнаем по тексту
                     if key in boundary:
                         reached_old=True;break
                     continue
@@ -235,12 +246,15 @@ def scan(page,command):
                     p=urlsplit(link)
                     if p.hostname=='www.linkedin.com' and p.path=='/safety/go/':link=parse_qs(p.query).get('url',[link])[0]
                     if urlsplit(link).scheme=='https':normalized.append(link)
-                posts.append(dict(id=key,url=permalink,author=author,text=text,complete=True,
+                posts.append(dict(id=key,url=permalink,author=author,text=text,complete=True,mark=mark,
                                   published_at=published.isoformat(timespec='seconds') if published else None,
                                   links=normalized))
             except Exception as exc:
                 errors.append(stage+': '+type(exc).__name__+': '+str(exc).split('\n')[0][:600])
                 page.keyboard.press('Escape')
+        stale=stale+1 if looked and not fresh else 0
+        if profile and not stop_on_old and stale>=2:
+            reached_old=True  # две подгрузки подряд — только старые посты: свежих ниже нет
         if reached_old or len(posts)>=limit or time.monotonic()>deadline:break
         if scroll<max_scrolls:
             cards.last.evaluate("""el=>{
@@ -256,11 +270,11 @@ def scan(page,command):
         # A person's page read up to an old post is complete; a company page is bounded by its limits.
         if not reached_old and len(posts)>=limit:errors.append(f'Достигнут лимит {limit} карточек профиля')
         if not reached_old and time.monotonic()>deadline:errors.append('Исчерпан бюджет времени профиля')
-        return {'posts':posts,'complete':not errors,'scanned':scanned,'seen':known,'errors':errors,
+        return {'posts':posts,'complete':not errors,'scanned':scanned,'seen':known,'errors':errors,'known_marks':known_marks,
                 'undated':undated}
     # Newest-first results read down to a post older than the window are complete.
     if len(posts)>=limit and not reached_old:errors.append(f'Достигнут лимит {limit} карточек; выдача просмотрена частично')
     if time.monotonic()>deadline and not reached_old:errors.append('Исчерпан бюджет времени тега')
     if len(posts)<limit and time.monotonic()<=deadline and not exhausted and not reached_old:
         errors.append('Достигнут лимит прокруток; полнота выдачи не подтверждена')
-    return {'posts':posts,'complete':not errors,'scanned':scanned,'seen':known,'errors':errors}
+    return {'posts':posts,'complete':not errors,'scanned':scanned,'seen':known,'errors':errors,'known_marks':known_marks}
