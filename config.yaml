@@ -17,14 +17,18 @@ profile:
                 "system", "1с", "1c", "web", "маркетплейс", "wildberries", "битрикс", "писатель", "junior",
                 "младший", "intern", "trainee", "кредитный", "таможенный", "инвестиционный", "маркетолог",
                 "ученик", "фот", "стажер", "стажёр", "практикант", "бухгалтер", "ассистент", "финансовый",
-                "dwh", "экономист", "асутп"]
+                "dwh", "экономист", "асутп",
+                # 17.12 по просьбе пользователя: не аналитика данных («Работа России»)
+                "агроном", "химик", "провизор", "информационной безопасности"]
     - include: ["продуктовый аналитик", "аналитик продукта", "продакт-аналитик", "продакт аналитик",
                 "product analyst", "product analytics"]
       exclude: ["преподаватель", "автор курса", "руководитель", "тимлид", "hr", "бизнес", "business", "журналист", "маркетинг", "marketing", "системный",
                 "system", "1с", "1c", "web", "маркетплейс", "wildberries", "битрикс", "писатель", "junior",
                 "младший", "intern", "trainee", "кредитный", "таможенный", "инвестиционный", "маркетолог",
                 "ученик", "фот", "стажер", "стажёр", "практикант", "бухгалтер", "ассистент", "финансовый",
-                "dwh", "дизайнер", "soc", "экономист"]
+                "dwh", "дизайнер", "soc", "экономист",
+                # 17.12 по просьбе пользователя: не аналитика данных («Работа России»)
+                "агроном", "химик", "провизор", "информационной безопасности"]
   # Роли — запасной отбор, только если title_queries выше убрать
   target_roles:
     - product_analyst      # продуктовый аналитик
@@ -77,6 +81,11 @@ sources:
       - {name: foranalysts,           enabled: true}   # добавлен 08.12 по просьбе пользователя
       - {name: sferadeytelnosti,      enabled: true}   # добавлен 10.12 по просьбе пользователя
       - {name: Getitrussia,           enabled: true}   # добавлен 10.12 по просьбе пользователя
+      - {name: datajob,               enabled: true}   # 16.12 из документа «Площадки 2026»: проба 15 постов/14 дн., 2 в письмо
+      - {name: forproducts,           enabled: true}   # 16.12 из документа «Площадки 2026»: 89 постов, 0 — продакт-менеджеры
+      - {name: careerspace,           enabled: true}   # 16.12 из документа «Площадки 2026»: 44 поста, 0
+      - {name: product_jobs,          enabled: true}   # 16.12 из документа «Площадки 2026»: 7 постов, 0
+      - {name: hireproproduct,        enabled: true}   # 16.12 из документа «Площадки 2026»: 2 поста, 0
 
   sites:
     - name: jabka
@@ -233,6 +242,64 @@ sources:
       urls:
         - "https://geekjob.ru/json/find/vacancy?page=1&qs=аналитик&rm=1"
         - "https://geekjob.ru/json/find/vacancy?page=1&qs=analyst&rm=1"
+
+    # SuperJob (16.12): сайт отвечает программам капчей — только официальный API, ключ SUPERJOB_API_KEY
+    # в secrets.env (api.superjob.ru/register). Сначала новые, 100 на страницу. Фильтр place_of_work=2 не ставим:
+    # проба 16.12 — у аналитиков в API нет пометки «на дому» (0 из 137), удалёнка указана только в тексте → решает разбор.
+    - name: superjob
+      enabled: true
+      morning_only: false
+      lookback_days_first_run: 14
+      max_pages: 5
+      urls:
+        - "https://api.superjob.ru/2.0/vacancies/?keyword=аналитик&order_field=date&order_direction=desc&count=100&page=0"
+        - "https://api.superjob.ru/2.0/vacancies/?keyword=analyst&order_field=date&order_direction=desc&count=100&page=0"
+
+    # Работа.ру (16.12): внутренний поиск сайта (POST api.rabota.ru/v5/vacancies/search.json) — разрешён пользователем.
+    # Публичная страница без фильтра «удалённо» не листается и не зависит от запроса. Вся Россия, сначала новые.
+    # remote=1 — фильтр «Удалённая работа» (такие считаются удалёнными), второй адрес — все аналитики, формат по тексту.
+    # Проба 16.12: аналитиков по РФ ≈30, с отметкой «удалённо» 6; «аналитик данных», «bi аналитик» дают тот же набор.
+    - name: rabota
+      enabled: true
+      morning_only: false
+      lookback_days_first_run: 14
+      max_pages: 5
+      urls:
+        - "https://api.rabota.ru/v5/vacancies/search.json?query=аналитик&remote=1"
+        - "https://api.rabota.ru/v5/vacancies/search.json?query=аналитик"
+
+    # Работа России (16.12): открытый API opendata.trudvsem.ru без ключа. Нет сортировки по дате — берём изменённые
+    # за 3 дня (первый запуск — lookback), страницы по 100; ответ 30–40 с, своё ожидание 90 с. Проба 16.12:
+    # «аналитик» по РФ 1543, изменённых за 2 дня 284, за 3 дня 286 за 92 с; «Дистанционная (удаленная) работа» → удалёнка, иначе по тексту.
+    - name: trudvsem
+      enabled: true
+      morning_only: false
+      lookback_days_first_run: 14
+      max_pages: 12   # обычно 3 страницы (≈1,5 мин); 12 — запас для первого запуска за 14 дней
+      urls:
+        - "https://opendata.trudvsem.ru/api/v1/vacancies?text=аналитик"
+
+    # CareerSpace (16.12): robots.txt закрывает поиск («?») и /api. Разрешены /jobs и карточки /job/ID, ID подряд,
+    # ≈140 новых в день → перебор от новейшей вниз до первой просмотренной (решение пользователя). Отбор по должности,
+    # остальные запоминаются. max_pages здесь — лимит карточек за выпуск. Сайт нестабилен (обрывы TLS).
+    - name: careerspace
+      enabled: true
+      morning_only: false
+      lookback_days_first_run: 2
+      max_pages: 400
+      urls:
+        - "https://careerspace.app/jobs"
+
+    # Talent-move (17.12): WordPress-агрегатор IT-вакансий. robots.txt запрещает «?» и /search → категория «Аналитика»
+    # /job-category/analytics/page/N/, по 20 карточек, ≈25 новых в день (много зарубежных и системных). Их TG-канал
+    # talentmove_channel уже читаем. Дата — из адреса карточки; листаем до карточек старше 4 дней. Сайт иногда не отвечает 60+ с.
+    - name: talentmove
+      enabled: true
+      morning_only: false
+      lookback_days_first_run: 3
+      max_pages: 8
+      urls:
+        - "https://talent-move.ru/job-category/analytics/"
 
     # СДЭК: открытый API поиска (q), страницы по 10; удалёнка — метка «Удалённо» в выдаче.
     - name: cdek

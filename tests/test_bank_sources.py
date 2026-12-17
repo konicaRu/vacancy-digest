@@ -223,6 +223,11 @@ class BankSourceTests(unittest.TestCase):
         with mock.patch.object(main, 'make_session', return_value=session), mock.patch.object(main.time, 'sleep'):
             fetch = main.make_fetcher({})
             fetch('https://example.test/list')
-            session.get.assert_called_once_with('https://example.test/list', timeout=25)
+            session.get.assert_called_once_with('https://example.test/list', timeout=25, headers=None)
             fetch('https://example.test/search', json={'limit': 25})
-            session.post.assert_called_once_with('https://example.test/search', json={'limit': 25}, timeout=25)
+            session.post.assert_called_once_with('https://example.test/search', json={'limit': 25}, timeout=25,
+                                                 headers=None)
+            fetch('https://example.test/api', headers={'X-Api-App-Id': 'k'})  # SuperJob: ключ в заголовке
+            self.assertEqual(session.get.call_args.kwargs['headers'], {'X-Api-App-Id': 'k'})
+            fetch('https://example.test/slow', timeout=90)  # «Работа России» отвечает 30–40 с
+            self.assertEqual(session.get.call_args.kwargs['timeout'], 90)
