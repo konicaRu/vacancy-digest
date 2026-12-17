@@ -22,13 +22,23 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(remote.hint_title, 'Аналитик данных')
         self.assertEqual(remote.employer, 'ООО "ВК-ИТ"')
         self.assertTrue(remote.remote_format)                      # «Дистанционная (удаленная) работа»
-        self.assertIs(office.remote_format, False)                 # не «дистанционная» и в тексте нет удалёнки — офис
+        self.assertIs(office.remote_format, False)                 # тип занятости не «дистанционная» — не удалёнка
         data = json.loads(PAGE)
-        data['results']['vacancies'][1]['vacancy']['duty'] += ' Возможна удаленная работа.'
-        self.assertIsNone(trudvsem.parse_page(json.dumps(data))[0][1].remote_format)   # упомянута — решает разбор
+        data['results']['vacancies'][1]['vacancy']['duty'] += ' Работа в офисе, контакт с клиентами удаленный.'
+        self.assertIs(trudvsem.parse_page(json.dumps(data))[0][1].remote_format, False)  # текст не в счёт — только поле
         self.assertEqual(office.published_at.isoformat(), '2026-12-14T15:00:21+03:00')
         self.assertIn('от 100000 ₽', office.text)
         self.assertIn('Обязанности:', office.text)
+
+    def test_quota_places_are_dropped(self):
+        # Квотируемое место (для инвалидов и др. льготных категорий) — не для всех соискателей (решение 17.12)
+        data = json.loads(PAGE)
+        data['results']['vacancies'][0]['vacancy']['workPlaceType'] = {
+            'workPlaceOrdinary': False, 'workPlaceQuota': True, 'workPlaceSocialProtected': ['Инвалид']}
+        data['results']['vacancies'][1]['vacancy']['workPlaceType'] = {'workPlaceOrdinary': True, 'workPlaceQuota': False}
+        items, total = trudvsem.parse_page(json.dumps(data))
+        self.assertEqual([i.external_id for i in items], ['f004be64-f7b5-11f1-9a49-61e2299cefc7'])
+        self.assertEqual(total, 2)
 
     def test_broken_answers(self):
         data = json.loads(PAGE)

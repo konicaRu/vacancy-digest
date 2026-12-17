@@ -3,6 +3,7 @@
 API не сортирует по дате, зато фильтрует по дате изменения (modifiedFrom): берём окно последних дней,
 повторы отсекает таблица seen. Отвечает медленно (30–40 с на страницу из 100) — своё время ожидания.
 Контакты работодателя (телефоны, почта, контактное лицо) не берём.
+Удалёнка — только по типу занятости «Дистанционная»; квотируемые места (для инвалидов и др.) не берём (17.12).
 """
 from __future__ import annotations
 
@@ -10,7 +11,6 @@ import json
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
-from ..classify import REMOTE as REMOTE_WORDS
 from ..models import Item, SourceError, SourceResult
 
 SOURCE = 'site:trudvsem'
@@ -40,11 +40,16 @@ def _item(row: dict) -> Item:
              f'Условия: {(v.get("term") or {}).get("text")}' if (v.get('term') or {}).get('text') else '']
     modified = v.get('date_modify')
     text = '\n'.join(filter(None, lines))
-    # Формат — структурное поле портала: не «дистанционная» и в тексте нет удалёнки → офис (17.12: 125 «уточнить»)
-    remote = True if v.get('employment') == REMOTE else (None if REMOTE_WORDS.search(text) else False)
+    # Формат — только структурное поле портала: текст врёт («офис, контакт с клиентами удалённый») — 17.12
+    remote = v.get('employment') == REMOTE
     return Item(SOURCE, 'site', ext_id, link, text,
                 published_at=datetime.strptime(modified, '%Y-%m-%dT%H:%M:%S%z') if modified else None,
                 hint_title=title, remote_format=remote, employer=company)
+
+
+def _quota(row: dict) -> bool:
+    """Квотируемое место: засчитывается работодателю только при найме льготной категории."""
+    return bool((row['vacancy'].get('workPlaceType') or {}).get('workPlaceQuota'))
 
 
 def parse_page(text: str):
@@ -54,7 +59,7 @@ def parse_page(text: str):
         rows = (data.get('results') or {}).get('vacancies') or []
         if not isinstance(total, int) or not isinstance(rows, list):
             raise ValueError('неполная выдача')
-        return [_item(row) for row in rows], total
+        return [_item(row) for row in rows if not _quota(row)], total
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         raise SourceError('ответ API «Работа России» не распознан — проверь формат opendata.trudvsem.ru') from e
 
