@@ -29,7 +29,7 @@ from vd.config import ConfigError, load_config
 from vd.expand import expand_bundles
 from vd.marks import fetch_marks, mark_link
 from vd.llm import LMStudioClient
-from vd.sources import alfabank, arenadata, aviasales, avito, cdek, cft, domclick, geekjob, getmatch, habr, hirehi, huntflow, jabka, kontur, leveltravel, netology, nexign, nspk, raiffeisen, selectel, yandex, linkedin_mail, magnit, make_session, megafon, mts, ostrovok, sber, tbank, telegram, tochka, twogis, vk, x5, youngjunior
+from vd.sources import alfabank, arenadata, aviasales, avito, careerspace, cdek, cft, domclick, geekjob, getmatch, habr, hirehi, huntflow, jabka, kontur, leveltravel, netology, nexign, nspk, raiffeisen, rabota, selectel, superjob, talentmove, trudvsem, yandex, linkedin_mail, magnit, make_session, megafon, mts, ostrovok, sber, tbank, telegram, tochka, twogis, vk, x5, youngjunior
 from vd.store import Store
 from vd.sources import linkedin_posts
 from vd.models import SourceResult
@@ -59,15 +59,21 @@ def setup_logging() -> None:
 
 def make_fetcher(cfg: dict):
     session = make_session()
-    timeout = cfg.get("run", {}).get("http_timeout_sec", 25)
+    default_timeout = cfg.get("run", {}).get("http_timeout_sec", 25)
 
-    def fetch(url: str, *, json=None) -> str:
+    def fetch(url: str, *, json=None, headers=None, timeout=None) -> str:
+        wait = timeout or default_timeout
         for attempt in range(3):
             delay = attempt + 1
             try:
-                r = session.get(url, timeout=timeout) if json is None else session.post(url, json=json, timeout=timeout)
-            except requests.exceptions.SSLError:
-                raise  # A trust/hostname error must not be retried or bypassed.
+                r = (session.get(url, timeout=wait, headers=headers) if json is None
+                     else session.post(url, json=json, timeout=wait, headers=headers))
+            except requests.exceptions.SSLError as e:
+                # Ошибку доверия/имени не повторяем и не обходим. Но обрыв рукопожатия (EOF) — это разрыв связи,
+                # а не сертификат: X5 через VPN-туннель так обрывался 16–17.12 → повторяем, как ConnectionError.
+                if 'UNEXPECTED_EOF' not in str(e) or attempt == 2:
+                    raise
+                delay = 5 * (attempt + 1)
             except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
                 if attempt == 2:
                     raise
@@ -134,7 +140,8 @@ def collect_all(cfg: dict, store: Store, fetch, slot: str = "am", dry_run: bool 
                          "sber": sber.collect, "twogis": twogis.collect, "magnit": magnit.collect,
                          "tbank": tbank.collect, "alfabank": alfabank.collect,
                          "tochka": tochka.collect, "ostrovok": ostrovok.collect,
-                         "getmatch": getmatch.collect, "geekjob": geekjob.collect,
+                         "getmatch": getmatch.collect, "geekjob": geekjob.collect, "superjob": superjob.collect, "rabota": rabota.collect, "trudvsem": trudvsem.collect,
+                         "careerspace": careerspace.collect, "talentmove": talentmove.collect,
                          "cdek": cdek.collect, "domclick": domclick.collect, "huntflow": huntflow.collect,
                          "x5": x5.collect, "kontur": kontur.collect, "yandex": yandex.collect,
                          "selectel": selectel.collect, "arenadata": arenadata.collect,

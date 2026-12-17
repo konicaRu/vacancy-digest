@@ -12,7 +12,7 @@
 
 Раз в день — утром после включения компьютера — агент обходит Telegram-каналы и
 jabka.work, youngjunior.ru, Хабр Карьеру, Авито, Aviasales, VK, МТС, МегаФон, Сбер, 2ГИС, Магнит Tech, X5,
-СДЭК, Домклик и другие карьерные сайты, агрегаторы getmatch и GeekJob, а также публикации LinkedIn
+СДЭК, Домклик и другие карьерные сайты, агрегаторы getmatch, GeekJob, SuperJob, Работа.ру, Работа России, CareerSpace и Talent-move, а также публикации LinkedIn
 (русские поисковые запросы и посты выбранных рекрутеров), отбирает вакансии **продуктового аналитика и аналитика
 данных**, которые можно делать **удалённо из России**, убирает дубли и присылает письмо. Вечером —
 только то, что появилось после утра. Прямо из письма можно отметить «откликнулся» — такие вакансии
@@ -156,7 +156,7 @@ SQLite хранит тексты публикаций, связи одной в�
 
 | Источник | Как читаем | В конфиге |
 |---|---|---|
-| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan, workayte, yuniorapp, jtbl_vacancy, jobs_in_it_remoute, itworkhubchannel, theypaywell, bds_job, job_analyst_datascience, zarubezhom_jobs, foranalysts, sferadeytelnosti, Getitrussia | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
+| nodatanojobs, careerstation_analyst, codeworkshopru, HR_CATExpert, talentmove_channel, mtsbankcareer, young_june, newdirections, bigtechjobs, myresume_ru, FreeWorkFeed, wntdan, workayte, yuniorapp, jtbl_vacancy, jobs_in_it_remoute, itworkhubchannel, theypaywell, bds_job, job_analyst_datascience, zarubezhom_jobs, foranalysts, sferadeytelnosti, Getitrussia, datajob, forproducts, careerspace, product_jobs, hireproproduct | веб-превью `t.me/s/<канал>`, без аккаунта | `sources.telegram.channels` |
 | jabka.work | ссылка поиска с фильтрами «Аналитик» + удалёнка, листает страницы выдачи | `sources.sites` |
 | youngjunior.ru | разделы /product-analyst/jobs и /data-analyst/jobs; метка junior/intern, «стажировка», «в офис» → отсев | `sources.sites` |
 | Хабр Карьера | каждое утро: поиск «аналитик» и «analyst», страницы выдачи и полные описания новых подходящих по названию вакансий | `sources.sites`, `morning_only: false` |
@@ -174,6 +174,11 @@ SQLite хранит тексты публикаций, связи одной в�
 | Островок | каждое утро: каталог career.ostrovok.ru, полные описания; только активные карточки, где в условиях указана удалёнка | `sources.sites`, `morning_only: false` |
 | getmatch | каждое утро: открытый API, специализации Product Analytics и Data Analytics & BI, полные описания; удалёнка только по полю формата: remote для России или «весь мир», без исключения России | `sources.sites`, `morning_only: false` |
 | GeekJob | каждое утро: JSON-поиск сайта «аналитик» / «analyst» с фильтром «удалённо», описание и дата JobPosting из карточки; архивные исключаются | `sources.sites`, `morning_only: false` |
+| Работа.ру | каждое утро: внутренний поиск сайта (разрешён пользователем 16.12; публичная страница для программы не листается), «аналитик» по всей России; отмеченные «Удалённая работа» считаются удалёнными, остальные — по тексту; полное описание прямо из выдачи | `sources.sites`, `morning_only: false` |
+| Работа России | каждое утро: открытый API opendata.trudvsem.ru без ключа, «аналитик» по всей России, изменённые за 3 дня (первый запуск — 14). Отвечает медленно, 30–40 с на страницу, обычный проход ≈1,5 мин. «Дистанционная (удаленная) работа» → удалёнка, остальное по тексту; контакты работодателя не берутся | `sources.sites`, `morning_only: false` |
+| CareerSpace | каждое утро: поиск и API сайта закрыты robots.txt, поэтому программа открывает все новые карточки `/job/ID` подряд (≈140 в день, несколько минут) до первой уже просмотренной; в разбор идут только должности аналитиков. «Только удаленно» → удалёнка, «Только офис» → не удалёнка. Не открывшиеся карточки называются в предупреждении | `sources.sites`, `morning_only: false` |
+| Talent-move | каждое утро: категория «Аналитика» (поиск закрыт robots.txt), до 5 страниц по 20, полные описания из карточек; «Офис» → не удалёнка, «Полностью удаленно» проверяется разбором (бывает из любой страны) | `sources.sites`, `morning_only: false` |
+| SuperJob | каждое утро: официальный API (сайт отвечает программам капчей), «аналитик» и «analyst», сначала новые; полный текст прямо из API. Пометки «удалённо» у аналитиков в API нет, поэтому удалёнку определяет обычный разбор текста. Нужен ключ приложения `SUPERJOB_API_KEY` в `secrets.env` (бесплатно: api.superjob.ru/register); без ключа в письме — «нет ключа SuperJob API» | `sources.sites`, `morning_only: false` |
 | СДЭК | каждое утро: открытый API поиска «аналитик» / «analyst», страницы по 10, описание из карточки (JobPosting); удалёнка — метка «Удалённо» в выдаче | `sources.sites`, `morning_only: false` |
 | Домклик | каждое утро: весь каталог через открытый API, описания подходящих по названию; удалёнка — только `REMOTE` в поле формата, архивные исключаются | `sources.sites`, `morning_only: false` |
 | Huntflow (Банки.ру) | каждое утро: страница компании на `*.huntflow.io` и карточки вакансий; формат работы только текстом (общий разбор) | `sources.sites`, `morning_only: false` |

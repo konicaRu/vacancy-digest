@@ -333,3 +333,21 @@ class AuditHTTPRetryTests(unittest.TestCase):
             with self.assertRaises(requests.exceptions.SSLError):
                 main.make_fetcher({})('https://example.test/')
         self.assertEqual(session.get.call_count, 1)
+
+    def test_ssl_eof_is_a_dropped_connection_and_is_retried(self):
+        # X5 16–17.12: «UNEXPECTED_EOF_WHILE_READING» — сервер оборвал рукопожатие; это не ошибка сертификата
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'read successfully'
+        eof = requests.exceptions.SSLError("SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred "
+                                           "in violation of protocol (_ssl.c:1006)'))")
+        session = mock.Mock()
+        session.get.side_effect = [eof, eof, response]
+        with mock.patch.object(main, 'make_session', return_value=session), mock.patch.object(main.time, 'sleep'):
+            self.assertEqual(main.make_fetcher({})('https://example.test/'), 'read successfully')
+        session.get.side_effect = requests.exceptions.SSLError('CERTIFICATE_VERIFY_FAILED')
+        session.get.reset_mock()
+        with mock.patch.object(main, 'make_session', return_value=session), mock.patch.object(main.time, 'sleep'):
+            with self.assertRaises(requests.exceptions.SSLError):
+                main.make_fetcher({})('https://example.test/')
+        self.assertEqual(session.get.call_count, 1)

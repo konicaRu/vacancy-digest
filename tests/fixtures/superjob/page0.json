@@ -1,0 +1,58 @@
+{
+ "objects": [
+  {
+   "id": 50123456,
+   "date_published": 1797300000,
+   "profession": "Продуктовый аналитик",
+   "firm_name": "ООО Пример",
+   "link": "https://www.superjob.ru/vakansii/produktovyj-analitik-50123456.html",
+   "payment_from": 200000,
+   "payment_to": 0,
+   "currency": "rub",
+   "place_of_work": {
+    "id": 2,
+    "title": "Удалённая работа (на дому)"
+   },
+   "town": {
+    "id": 4,
+    "title": "Москва"
+   },
+   "experience": {
+    "id": 3,
+    "title": "От 3 лет"
+   },
+   "type_of_work": {
+    "id": 6,
+    "title": "Полный рабочий день"
+   },
+   "vacancyRichText": "<p><b>Обязанности:</b></p><ul><li>A/B-тесты, метрики продукта</li></ul><p>SQL, Python</p>",
+   "candidat": "",
+   "work": "",
+   "compensation": ""
+  },
+  {
+   "id": 50123457,
+   "date_published": 1797200000,
+   "profession": "Аналитик данных",
+   "firm_name": "",
+   "link": "https://www.superjob.ru/vakansii/analitik-dannyh-50123457.html",
+   "payment_from": 0,
+   "payment_to": 0,
+   "currency": "rub",
+   "place_of_work": {
+    "id": 1,
+    "title": "На территории работодателя"
+   },
+   "town": {
+    "id": 14,
+    "title": "Санкт-Петербург"
+   },
+   "vacancyRichText": "",
+   "candidat": "Опыт SQL от 2 лет",
+   "work": "Отчётность и дашборды",
+   "compensation": "Гибрид"
+  }
+ ],
+ "total": 3,
+ "more": true
+}
