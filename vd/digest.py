@@ -28,7 +28,7 @@ def source_name(source: str) -> str:
                 "avito": "Авито", "aviasales": "Aviasales", "vk": "VK", "mts": "МТС",
                 "megafon": "МегаФон", "sber": "Сбер", "twogis": "2ГИС", "magnit": "Магнит Tech",
                 "tbank": "Т-Банк", "alfabank": "Альфа-Банк", "tochka": "Точка Банк",
-                "ostrovok": "Островок", "getmatch": "getmatch", "geekjob": "GeekJob", "superjob": "SuperJob", "rabota": "Работа.ру", "trudvsem": "Работа России", "careerspace": "CareerSpace", "talentmove": "Talent-move",
+                "ostrovok": "Островок", "getmatch": "getmatch", "geekjob": "GeekJob", "superjob": "SuperJob", "rabota": "Работа.ру", "trudvsem": "Работа России", "careerspace": "CareerSpace", "talentmove": "Talent-move", "gorodrabot": "ГородРабот",
                 "cdek": "СДЭК", "domclick": "Домклик", "huntflow": "Huntflow (Банки.ру)",
                 "x5": "X5", "kontur": "Контур", "yandex": "Яндекс", "selectel": "Selectel",
                 "arenadata": "Arenadata", "netology": "Нетология", "cft": "ЦФТ", "nspk": "НСПК",
