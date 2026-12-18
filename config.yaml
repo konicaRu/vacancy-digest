@@ -244,16 +244,17 @@ sources:
         - "https://geekjob.ru/json/find/vacancy?page=1&qs=analyst&rm=1"
 
     # SuperJob (16.12): сайт отвечает программам капчей — только официальный API, ключ SUPERJOB_API_KEY
-    # в secrets.env (api.superjob.ru/register). Сначала новые, 100 на страницу. Фильтр place_of_work=2 не ставим:
-    # проба 16.12 — у аналитиков в API нет пометки «на дому» (0 из 137), удалёнка указана только в тексте → решает разбор.
+    # в secrets.env (api.superjob.ru/register). Сначала новые, 100 на страницу. place_of_work=2 («на дому») пуст (0 из 137).
+    # 17.12: только фильтр сайта «Формат работы: удалённая» — work_format_tag[0]=81 (80 офис, 82 гибрид; в документации
+    # API его нет, проверено пробой: 123 → 16). place_of_work у таких часто «на территории» — тег решает.
     - name: superjob
       enabled: true
       morning_only: false
       lookback_days_first_run: 14
       max_pages: 5
       urls:
-        - "https://api.superjob.ru/2.0/vacancies/?keyword=аналитик&order_field=date&order_direction=desc&count=100&page=0"
-        - "https://api.superjob.ru/2.0/vacancies/?keyword=analyst&order_field=date&order_direction=desc&count=100&page=0"
+        - "https://api.superjob.ru/2.0/vacancies/?keyword=аналитик&work_format_tag%5B0%5D=81&order_field=date&order_direction=desc&count=100&page=0"
+        - "https://api.superjob.ru/2.0/vacancies/?keyword=analyst&work_format_tag%5B0%5D=81&order_field=date&order_direction=desc&count=100&page=0"
 
     # Работа.ру (16.12): внутренний поиск сайта (POST api.rabota.ru/v5/vacancies/search.json) — разрешён пользователем.
     # Публичная страница без фильтра «удалённо» не листается и не зависит от запроса. Вся Россия, сначала новые.

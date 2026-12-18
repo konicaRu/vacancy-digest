@@ -19,6 +19,7 @@ SOURCE = 'site:superjob'
 API = 'https://api.superjob.ru/2.0/vacancies/'
 REMOTE = 2  # place_of_work: «Удалённая работа (на дому)»
 OFFICE = 1  # place_of_work: «На территории работодателя»
+REMOTE_TAG = '81'  # work_format_tag: фильтр сайта «Удалённая работа» (80 — офис, 82 — гибрид); в документации API нет
 
 
 def _plain(html: str) -> str:
@@ -36,7 +37,7 @@ def _salary(row: dict) -> str:
     return ''
 
 
-def _item(row: dict) -> Item:
+def _item(row: dict, remote_tag: bool = False) -> Item:
     ext_id, title, link = str(row['id']), (row['profession'] or '').strip(), row['link']
     parts = urlsplit(link)
     if not ext_id.isdigit() or not title or parts.scheme != 'https' or parts.hostname not in (
@@ -53,7 +54,8 @@ def _item(row: dict) -> Item:
     published = row.get('date_published')
     text = '\n'.join(filter(None, [*head, description]))
     # «На территории работодателя» и ни слова об удалёнке в тексте — офис; «не имеет значения» — решает разбор
-    fmt = (True if place.get('id') == REMOTE
+    # Выдача с фильтром «Удалённая работа» — удалёнка, даже если place_of_work «на территории» (так у 14 из 16, 17.12)
+    fmt = (True if remote_tag or place.get('id') == REMOTE
            else False if place.get('id') == OFFICE and not REMOTE_WORDS.search(text) else None)
     return Item(SOURCE, 'site', ext_id, link, text,
                 published_at=datetime.fromtimestamp(published) if isinstance(published, int) else None,
@@ -66,11 +68,12 @@ def parse_page(text: str, url: str):
         rows, more = data['objects'], data['more']
         if not isinstance(rows, list) or type(more) is not bool:
             raise ValueError('неполная выдача')
-        items = [_item(row) for row in rows]
+        parts = urlsplit(url)
+        query = parse_qs(parts.query, keep_blank_values=True)
+        remote_tag = any(k.startswith('work_format_tag') and REMOTE_TAG in v for k, v in query.items())
+        items = [_item(row, remote_tag) for row in rows]
         next_url = None
         if more and rows:
-            parts = urlsplit(url)
-            query = parse_qs(parts.query, keep_blank_values=True)
             query['page'] = [str(int(query.get('page', ['0'])[0]) + 1)]
             next_url = urlunsplit(parts._replace(query=urlencode(query, doseq=True)))
         return items, next_url
