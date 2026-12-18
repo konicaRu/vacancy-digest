@@ -29,7 +29,7 @@ from vd.config import ConfigError, load_config
 from vd.expand import expand_bundles
 from vd.marks import fetch_marks, mark_link
 from vd.llm import LMStudioClient
-from vd.sources import alfabank, arenadata, aviasales, avito, careerspace, cdek, cft, domclick, geekjob, getmatch, habr, hirehi, huntflow, jabka, kontur, leveltravel, netology, nexign, nspk, raiffeisen, rabota, selectel, superjob, talentmove, trudvsem, yandex, linkedin_mail, magnit, make_session, megafon, mts, ostrovok, sber, tbank, telegram, tochka, twogis, vk, x5, youngjunior
+from vd.sources import alfabank, arenadata, aviasales, avito, careerspace, cdek, cft, domclick, geekjob, getmatch, gorodrabot, habr, hirehi, huntflow, jabka, kontur, leveltravel, netology, nexign, nspk, raiffeisen, rabota, selectel, superjob, talentmove, trudvsem, yandex, linkedin_mail, magnit, make_session, megafon, mts, ostrovok, sber, tbank, telegram, tochka, twogis, vk, x5, youngjunior
 from vd.store import Store
 from vd.sources import linkedin_posts
 from vd.models import SourceResult
@@ -141,7 +141,7 @@ def collect_all(cfg: dict, store: Store, fetch, slot: str = "am", dry_run: bool 
                          "tbank": tbank.collect, "alfabank": alfabank.collect,
                          "tochka": tochka.collect, "ostrovok": ostrovok.collect,
                          "getmatch": getmatch.collect, "geekjob": geekjob.collect, "superjob": superjob.collect, "rabota": rabota.collect, "trudvsem": trudvsem.collect,
-                         "careerspace": careerspace.collect, "talentmove": talentmove.collect,
+                         "careerspace": careerspace.collect, "talentmove": talentmove.collect, "gorodrabot": gorodrabot.collect,
                          "cdek": cdek.collect, "domclick": domclick.collect, "huntflow": huntflow.collect,
                          "x5": x5.collect, "kontur": kontur.collect, "yandex": yandex.collect,
                          "selectel": selectel.collect, "arenadata": arenadata.collect,

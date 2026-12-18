@@ -302,6 +302,20 @@ sources:
       urls:
         - "https://talent-move.ru/job-category/analytics/"
 
+    # ГородРабот (18.12): агрегатор; robots.txt закрывает листание (p=), сортировку и карточки (/advert) — читаем только
+    # первую страницу каждого поиска «удалённый …» (сайт сам ставит фильтр удалёнки). Копии вакансии по городам
+    # склеиваются. С VM (не РФ) — «VPN detected»; с ПК соединение иногда зависает — повторы загрузчика.
+    - name: gorodrabot
+      enabled: true
+      morning_only: false
+      lookback_days_first_run: 14
+      max_pages: 1
+      urls:
+        - "https://russia.gorodrabot.ru/удаленный_аналитик"
+        - "https://russia.gorodrabot.ru/удаленный_аналитик_данных"
+        - "https://russia.gorodrabot.ru/удаленный_бизнес_аналитик"
+        - "https://russia.gorodrabot.ru/удаленный_системный_аналитик"
+
     # СДЭК: открытый API поиска (q), страницы по 10; удалёнка — метка «Удалённо» в выдаче.
     - name: cdek
       enabled: true
