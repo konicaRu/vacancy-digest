@@ -32,6 +32,16 @@ class ParseTests(unittest.TestCase):
         self.assertIn('Опыт SQL от 2 лет', second.text)
         self.assertIn('page=1', next_url)
 
+    def test_remote_tag_filter_marks_every_vacancy_remote(self):
+        # Фильтр сайта «Удалённая работа» = work_format_tag 81; place_of_work у таких часто «на территории» (17.12)
+        tagged = URL + '&work_format_tag%5B0%5D=81'
+        items, next_url = superjob.parse_page(PAGE, tagged)
+        self.assertEqual([i.remote_format for i in items], [True, True])
+        self.assertIn('work_format_tag%5B0%5D=81', next_url)              # фильтр сохраняется при листании
+        self.assertIn('page=1', next_url)
+        other = URL + '&work_format_tag%5B0%5D=80'                         # 80 — офис: тег не удалёнки ничего не решает
+        self.assertIs(superjob.parse_page(PAGE, other)[0][1].remote_format, False)
+
     def test_last_page_and_broken_answers(self):
         data = json.loads(PAGE)
         self.assertIsNone(superjob.parse_page(json.dumps(dict(data, more=False)), URL)[1])
