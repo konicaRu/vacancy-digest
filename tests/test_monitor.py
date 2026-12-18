@@ -1,7 +1,9 @@
 """Окно-монитор выпуска (решение 04.12): файл хода выпуска, кнопки и текст окна."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from vd import monitor, progress
 
@@ -26,6 +28,32 @@ class ProgressFileTests(unittest.TestCase):
         progress.write_json(self.folder / 'control.json', {'run_id': 3, 'action': 'skip'})
         progress.Progress(self.folder, run_id=4, issue='утро', attempt=1, attempts=3)
         self.assertFalse((self.folder / 'control.json').exists())
+
+    def test_file_held_by_window_is_replaced_after_a_short_wait(self):
+        # 18.12: окно читало status.json в момент замены → WinError 5 и упал весь выпуск после 25 мин сбора
+        real, calls = os.replace, []
+
+        def busy_twice(src, dst):
+            calls.append(dst)
+            if len(calls) <= 2:
+                raise PermissionError(5, 'Отказано в доступе')
+            real(src, dst)
+        with mock.patch.object(progress.os, 'replace', busy_twice), mock.patch.object(progress.time, 'sleep'):
+            progress.write_json(self.folder / 'status.json', {'stage': 'select'})
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(progress.read_json(self.folder / 'status.json'), {'stage': 'select'})
+
+    def test_status_that_cannot_be_written_does_not_stop_the_issue(self):
+        p = progress.Progress(self.folder, run_id=8, issue='утро', attempt=1, attempts=3)
+        busy = mock.Mock(side_effect=PermissionError(5, 'Отказано в доступе'))
+        with mock.patch.object(progress.os, 'replace', busy), mock.patch.object(progress.time, 'sleep'), \
+                self.assertLogs('digest', 'WARNING') as log:
+            p.stage('select')                      # окно хода — только индикатор: выпуск идёт дальше
+            p.finish(True, 'готово')
+        self.assertIn('окно хода', log.output[0])
+        progress.write_json(self.folder / 'control.json', {'run_id': 8, 'action': 'skip'})
+        with self.assertRaises(progress.UserStop):  # кнопки окна по-прежнему работают
+            p.check()
 
 
 class DescribeTests(unittest.TestCase):

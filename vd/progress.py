@@ -8,6 +8,7 @@ main.py пишет out/monitor/status.json (этап, текущий источ�
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -15,6 +16,8 @@ from pathlib import Path
 ACTIONS = ('postpone', 'skip')
 SELECT, SEND = 'Отбор', 'Отправка письма'
 DEFAULT_SECONDS = 10  # источник без истории — для процента, пока нет прошлых выпусков
+REPLACE_TRIES, REPLACE_PAUSE = 10, 0.1  # Windows не даёт заменить файл, пока окно его читает (18.12) — ждём до ~1 с
+log = logging.getLogger('digest')
 
 
 class UserStop(Exception):
@@ -37,7 +40,22 @@ def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
-    os.replace(tmp, path)
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == REPLACE_TRIES - 1:
+                raise
+            time.sleep(REPLACE_PAUSE)
+
+
+def _write_quietly(path: Path, data: dict) -> None:
+    """Файлы окна хода — только индикатор: не записались → предупреждение в лог, выпуск идёт дальше (18.12)."""
+    try:
+        write_json(path, data)
+    except OSError as e:
+        log.warning('окно хода: не удалось записать %s — %s', path.name, e)
 
 
 def take_control(folder: Path) -> dict:
@@ -57,7 +75,7 @@ def close_status(folder: Path, ok: bool, summary: str, next_step: str = '') -> N
             data['finished'] = time.time()
         data.update(done=True, ok=ok, summary=summary, next=next_step, current=None, stage='done',
                     updated=time.time())
-        write_json(path, data)
+        _write_quietly(path, data)
 
 
 class Progress:
@@ -87,7 +105,7 @@ class Progress:
 
     def _save(self) -> None:
         self.data['updated'] = time.time()
-        write_json(self.folder / 'status.json', self.data)
+        _write_quietly(self.folder / 'status.json', self.data)
 
     def check(self) -> None:
         control = read_json(self.folder / 'control.json')
@@ -124,7 +142,7 @@ class Progress:
         for label, seconds in self.measured.items():
             old = merged.get(label)
             merged[label] = round((old + seconds) / 2, 1) if isinstance(old, (int, float)) else seconds
-        write_json(self.folder / 'durations.json', merged)
+        _write_quietly(self.folder / 'durations.json', merged)
 
 
 class NoProgress:
