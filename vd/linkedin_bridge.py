@@ -8,6 +8,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from .progress import replace_file
+
 
 def _process_alive(pid):
     if os.name != 'nt':
@@ -40,7 +42,7 @@ class BrowserBridge:
         request=dict(command,id=uuid.uuid4().hex)
         temporary=self.base/(request['id']+'.tmp')
         temporary.write_text(json.dumps(request,ensure_ascii=False),encoding='utf-8')
-        temporary.replace(self.base/'command.json')
+        replace_file(temporary,self.base/'command.json')
         deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:
             try:

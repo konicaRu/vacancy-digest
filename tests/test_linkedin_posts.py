@@ -342,6 +342,22 @@ class LifetimeTests(unittest.TestCase):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_command_file_held_by_browser_is_replaced_after_a_short_wait(self):
+        # 18.12: браузер читал command/response.json в момент замены → WinError 5, рекрутер пропущен
+        from vd import progress
+        root=Path(tempfile.mkdtemp());bridge=BrowserBridge(root,{'autostart':False})
+        (bridge.base/'response.json').write_text(json.dumps({'id':'abc','ok':True}),encoding='utf-8')
+        real,calls=progress.os.replace,[]
+        def busy_twice(src,dst):
+            calls.append(dst)
+            if len(calls)<=2:raise PermissionError(5,'Отказано в доступе')
+            real(src,dst)
+        with mock.patch('vd.linkedin_bridge.uuid.uuid4',return_value=SimpleNamespace(hex='abc')), \
+             mock.patch.object(progress.os,'replace',busy_twice), mock.patch.object(progress.time,'sleep'):
+            self.assertTrue(bridge._send({'action':'state'},2)['ok'])
+        self.assertEqual(len(calls),3)
+        self.assertEqual(json.loads((bridge.base/'command.json').read_text(encoding='utf-8'))['id'],'abc')
+
     def test_long_command_gets_its_own_wait(self):
         # 10.12: агрегатор читается до 420 с — мост не должен сдаться через 125 с
         bridge=BrowserBridge(Path('.'),{'autostart':False,'request_timeout_sec':125})

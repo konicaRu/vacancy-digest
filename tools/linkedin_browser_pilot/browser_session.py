@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 BASE = Path(__file__).resolve().parents[2] / 'out' / 'linkedin-browser-playwright'
 BASE.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(BASE / 'packages'))
+sys.path.insert(0, str(BASE.parents[1]))
+from vd.progress import replace_file  # noqa: E402 — замена с ожиданием: программа читает response.json (18.12)
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
 
@@ -16,7 +18,7 @@ def write_json(name, value):
     path = BASE / name
     temporary = path.with_suffix('.tmp')
     temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
-    temporary.replace(path)
+    replace_file(temporary, path)
 
 
 def page_state(context):

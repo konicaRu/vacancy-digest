@@ -40,6 +40,11 @@ def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+    replace_file(tmp, path)
+
+
+def replace_file(tmp: Path, path: Path) -> None:
+    """os.replace с ожиданием: на Windows файл нельзя заменить, пока другой процесс его читает (18.12)."""
     for attempt in range(REPLACE_TRIES):
         try:
             os.replace(tmp, path)
