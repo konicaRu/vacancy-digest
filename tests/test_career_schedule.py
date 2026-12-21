@@ -73,7 +73,7 @@ class CareerScheduleTests(unittest.TestCase):
                    llm={'enabled': False}, marks={'enabled': False},
                    mail={'to': 'test@example.com', 'send_when_empty': True})
         cfg['sources'] = {'sites': [self.cfg['sources']['sites'][0]]}
-        args = argparse.Namespace(stats=False, force=False, dry_run=dry_run, no_llm=True)
+        args = argparse.Namespace(stats=False, force=False, dry_run=dry_run, no_llm=True, no_window=True)
         at = datetime(2026, 11, 12, 18 if evening else 10)
         def send(*args):
             if send_error: raise mailer.SendError('offline')

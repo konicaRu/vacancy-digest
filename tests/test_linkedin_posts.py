@@ -433,7 +433,7 @@ class IntegrationTests(unittest.TestCase):
                   'mail':{'send_when_empty':True,'to':'test@example.com'}}
 
     def pipeline(self,dry=False,failure=False,auth=False):
-        args=SimpleNamespace(stats=False,force=True,dry_run=dry,no_llm=True)
+        args=SimpleNamespace(stats=False,force=True,dry_run=dry,no_llm=True,no_window=True)
         response={'posts':[post()],'complete':True,'scanned':1,'errors':[]}
         with mock.patch.object(main,'ROOT',self.root),mock.patch.object(main,'_now',return_value=NOW), \
              mock.patch.object(main,'make_fetcher',return_value=lambda _:''), \

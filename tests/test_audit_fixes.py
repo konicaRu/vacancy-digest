@@ -137,7 +137,7 @@ class AuditBundleRetryTests(unittest.TestCase):
                     title + '\nУдалённо из РФ, SQL, Python.', hint_title=title)
 
     def run_pipeline(self, results, child_fetch, dry=False, fail_send=False):
-        args = SimpleNamespace(stats=False, force=True, dry_run=dry, no_llm=True)
+        args = SimpleNamespace(stats=False, force=True, dry_run=dry, no_llm=True, no_window=True)
         with mock.patch.object(main, 'ROOT', self.root), \
              mock.patch.object(main, 'collect_all', return_value=results), \
              mock.patch.object(main, 'make_fetcher', return_value=lambda _: ''), \
