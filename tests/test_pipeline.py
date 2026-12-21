@@ -222,7 +222,7 @@ class PipelineTests(unittest.TestCase):
 
     def run_main(self, *argv, results=None, send=None, at=None, collect=None):
         args = main.argparse.Namespace(dry_run="--dry-run" in argv, force="--force" in argv,
-                                       no_llm=True, stats=False)
+                                       no_llm=True, stats=False, no_window=True)
         def offline_fetch(url):
             if "docs.google.com/spreadsheets" in url and self.marks_csv is not None:
                 return self.marks_csv
@@ -315,7 +315,7 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(codes and all(c.startswith("vd-20261020-am-") for c in codes))
 
     def crash(self, at):
-        args = main.argparse.Namespace(dry_run=False, force=False, no_llm=True, stats=False)
+        args = main.argparse.Namespace(dry_run=False, force=False, no_llm=True, stats=False, no_window=True)
         with mock.patch.object(main, "_now", return_value=at), \
              mock.patch.object(main, "collect_all", side_effect=KeyError("sources")), \
              mock.patch.object(main, "make_fetcher", return_value=lambda u: "0" * 400), \
