@@ -309,6 +309,9 @@ class LifetimeTests(unittest.TestCase):
     def test_different_linkedin_posts_with_generic_titles_are_not_confirmed_twins(self):
         a=lp.normalize_post(post());b=lp.normalize_post(post('7529156726835658799'))
         for item in a+b:item.links=[]
+        # тот же заголовок, но другая компания и другой текст (одинаковые посты с 22.12 — повтор)
+        for item in b:
+            item.text='Ищем Senior Product Analyst. Полная удалёнка из РФ. Прогноз спроса, SQL, Python.';item.employer='Другая'
         verdicts,_=classify_all(a+b,{},None)
         analyze(verdicts,[],NOW,permanent_confirmed=True)
         self.assertEqual([v.bucket for v in verdicts],['main','main'])

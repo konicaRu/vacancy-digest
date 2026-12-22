@@ -38,6 +38,11 @@ def job(key, source='tg:jobs', title='Аналитик данных в кома�
                    bucket='main', grade='middle', remote_from_russia='yes')
 
 
+def reworded(text=DESCRIPTION):
+    """Те же слова в другом порядке: не повтор текста, а только возможный дубль."""
+    return ' '.join(reversed(text.split('Условия:')[0].split()))
+
+
 def ledger(v, code='old-code'):
     return dict(dedup_key=dedup_key(v), title=v.title, company=v.company,
                 url=v.item.url, source=v.item.source, bucket=v.bucket, code=code)
@@ -78,7 +83,7 @@ class MatchingTests(unittest.TestCase):
         benefits += 'современный офис питание компенсация курсов библиотека конференции оборудование поддержка коллег'
         a = job('1', 'site:jabka', title='Аналитик данных для команды модерации',
                 text='Задачи: анализировать продажи товаров.' + benefits)
-        b = job('2', text='Задачи: проверять качество изображений.' + benefits)
+        b = job('2', title='Аналитик в команду модерации', text='Задачи: проверять качество изображений.' + benefits)
         duplicates.analyze([a, b], [], NOW)
         self.assertEqual([a.bucket, b.bucket], ['main', 'main'])
         self.assertFalse(a.possible_duplicate or b.possible_duplicate)
@@ -106,7 +111,7 @@ class MatchingTests(unittest.TestCase):
 
     def test_ambiguous_links_and_general_contacts_are_not_identity(self):
         a = job('1', links=[AVITO, AVITO.replace('20883', '999')])
-        b = job('2', title='Другой аналитик', links=[AVITO])
+        b = job('2', title='Другой аналитик', links=[AVITO], text='Другая вакансия')
         duplicates.analyze([a, b], [], NOW)
         self.assertEqual([a.bucket, b.bucket], ['main', 'main'])
         for url in ('https://career.avito.com/vacancies/', 'https://t.me/recruiter',
@@ -119,8 +124,8 @@ class MatchingTests(unittest.TestCase):
         self.assertTrue(duplicates.identity('https://jobs.test/vacancy?id=1'))
 
     def test_semantic_match_only_marks_and_renders_both_versions(self):
-        a = job('1', 'site:jabka', title='Аналитик данных для команды модерации')
-        b = job('2')
+        a = job('1', 'site:jabka', title='Аналитик для команды модерации')
+        b = job('2', text=reworded())
         rows = duplicates.analyze([a, b], [], NOW)
         self.assertEqual([a.bucket, b.bucket], ['main', 'main'])
         self.assertEqual(len({r['entity_id'] for r in rows}), 2)
@@ -173,10 +178,10 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(self.store.conn.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
 
     def test_semantic_marks_do_not_inherit_status_and_window_is_ten_days(self):
-        self.save(job('1', 'site:jabka', title='Аналитик данных для команды модерации'),
+        self.save(job('1', 'site:jabka', title='Аналитик для команды модерации'),
                   marks={'old-code': 'applied'})
         for days, expected in ((9, True), (11, False)):
-            b = job('2')
+            b = job('2', text=reworded())
             duplicates.analyze([b], self.store.duplicate_history(), datetime.now() + timedelta(days=days))
             self.assertEqual(b.bucket, 'main')
             self.assertEqual(bool(b.possible_duplicate), expected)
@@ -299,7 +304,7 @@ DETAIL = '<script type="application/ld+json">' + json.dumps({
 
 
 class EnrichmentTests(unittest.TestCase):
-    def test_real_jabka_freeworkfeed_pair_is_suggested_without_inventing_employer_id(self):
+    def test_real_jabka_freeworkfeed_pair_is_hidden_without_inventing_employer_id(self):
         fixture = json.loads((Path(__file__).parent / 'fixtures/dedup_avito.json').read_text(encoding='utf-8'))
         a = job('1', 'site:jabka', title=fixture['jabka']['title'])
         a.item.url = fixture['jabka']['url']
@@ -307,8 +312,7 @@ class EnrichmentTests(unittest.TestCase):
         b = job('4295', links=fixture['telegram']['links'], text=fixture['telegram']['text'])
         b.company = None
         rows = duplicates.analyze([a, b], [], NOW)
-        self.assertEqual([a.bucket, b.bucket], ['main', 'main'])
-        self.assertTrue(any(v.possible_duplicate for v in (a, b)))
+        self.assertEqual(sorted([a.bucket, b.bucket]), ['drop', 'main'])  # с 22.12 повтор скрывается
         self.assertEqual(len({r['entity_id'] for r in rows}), 2)
 
     def test_detail_supplies_employer_text_and_only_job_links(self):

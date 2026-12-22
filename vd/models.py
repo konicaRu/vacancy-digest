@@ -27,6 +27,7 @@ class Item:
     remote_format: Optional[bool] = None  # проверенный формат карточки; None — обычный разбор текста
     employer: Optional[str] = None      # работодатель из структурированных данных карточки
     original_text: Optional[str] = None # текст каталога до обогащения полной карточкой
+    career_site: Optional[str] = None   # пост со страницы работодателя: источник его карьерного сайта («site:magnit»)
     author: Optional[str] = None
     text_complete: bool = True
     discovery_tags: list[str] = field(default_factory=list)

@@ -215,10 +215,50 @@ def _has_word(text: str, term: str, whole: bool = False) -> bool:
     return re.search(r"(?<!\w)" + re.escape(term.lower()) + tail, text) is not None
 
 
+_LOOKALIKE = str.maketrans("aceopxykmthb", "асеорхукмтнв")
+
+
+def _cyrillic_words(text: str) -> str:
+    """«Cистемный» с латинской «C» → «системный»; чисто латинские слова (CRM, DWH) не трогаем."""
+    return re.sub(r"\w+", lambda m: m[0].translate(_LOOKALIKE) if CYRILLIC.search(m[0]) else m[0], text)
+
+
+# --- Требуется опыт бизнес- или системного аналитика (22.12, просьба пользователя) ---
+_OTHER_ROLE = re.compile(
+    r"(?<!с )(?<!with )(?:(?:бизнес|системн\w*)\s*[-–/]?\s*(?:(?:и|или)\s+|/\s*)?(?:(?:бизнес|системн\w*)[-\s]*)?"
+    r"(?:аналитик(?:ом|а)?(?!\w)|анализ[ае](?!\w))|системн\w+\s+аналитик[еи](?!\w)"
+    r"|(?:business|systems?)\s+(?:analyst|analysis)\b)", re.I)
+_EXPERIENCE = re.compile(r"опыт(?!н)|стаж(?!и|ё|е)|\d\+?\s*(?:-?х\s+)?(?:лет|год)|\bexperience\b|\byears?\b", re.I)
+_OUR_ROLE = re.compile(r"аналитик\w*\s+данных|продуктов\w*\s+(?:аналитик|или)|дата[- ]аналитик|\bbi[- ]аналитик"
+                       r"|(?:data|product|bi)\s+analy|\b(?:bi|data|product)-\s*(?:,|/|или)"
+                       r"|(?<!системным )(?<!бизнес-)(?<!бизнес )(?<!системного )аналитик(?:ом|а)?\s*(?:/|,|или)", re.I)
+_OPTIONAL = re.compile(r"плюс|желател|преимуществ|приветству|nice to have|\ba plus\b|preferred|desirable", re.I)
+_CLAUSE = re.compile(r"[\n;•●▪]|(?<=[^\W\d_]{2})[.!?]\s")
+
+
+def other_experience(text: str) -> str:
+    """Цитата требования «опыт бизнес-/системным аналитиком» или ''. Не считаются: «будет плюсом», работа рядом
+    с такими аналитиками и выбор, где подходит и наш опыт («аналитиком данных или системным аналитиком»)."""
+    optional = False
+    for clause in _CLAUSE.split(re.split(r"Контекст \(пост-подборка", text or "")[0]):
+        clause = clause.strip()
+        if re.search(r":\s*$", clause) or re.match(r"[^\w]*(?:требовани|обязанност|задач|условия|requirements)", clause, re.I):
+            optional = False   # новый раздел
+        if _OPTIONAL.search(clause):
+            optional = True if re.search(r":\s*$", clause) else optional
+            continue
+        role = _OTHER_ROLE.search(clause)
+        if not role or optional:
+            continue
+        if _EXPERIENCE.search(clause, max(0, role.start() - 90), role.start()) and not _OUR_ROLE.search(clause):
+            return clause[:160]
+    return ""
+
+
 def title_match(title: str, queries: list[dict]) -> str:
     """Запросы в духе hh.ru NAME:(include…) AND NOT NAME:(exclude…), проверяется должность до « — »
     (на jabka после тире идёт описание). Пусто — подходит, иначе причина отсева."""
-    role = TITLE_TAIL.split(title, maxsplit=1)[0].lower()
+    role = _cyrillic_words(TITLE_TAIL.split(title, maxsplit=1)[0].lower())
     stop = ""
     for q in queries:
         if not any(_has_word(role, t, whole=True) for t in q.get("include", [])):
@@ -263,6 +303,10 @@ def decide(v: Verdict, profile: dict) -> Verdict:
         return drop(f"роль: {v.role}")
     if v.grade in exclude_grades:
         return drop(f"грейд: {v.grade}")
+    quote = other_experience(v.item.text or "")
+    if quote:
+        log.info("Не подходит: «%s» (%s) — нужен опыт бизнес-/системного аналитика: %s", v.title, v.item.source, quote)
+        return drop(f"нужен опыт бизнес-/системного аналитика: «{quote}»")
     if v.remote_from_russia == "no":
         return drop("нельзя удалённо из РФ")
     v.bucket = "main" if v.remote_from_russia == "yes" else "unknown_format"

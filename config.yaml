@@ -313,8 +313,6 @@ sources:
       urls:
         - "https://russia.gorodrabot.ru/удаленный_аналитик"
         - "https://russia.gorodrabot.ru/удаленный_аналитик_данных"
-        - "https://russia.gorodrabot.ru/удаленный_бизнес_аналитик"
-        - "https://russia.gorodrabot.ru/удаленный_системный_аналитик"
 
     # СДЭК: открытый API поиска (q), страницы по 10; удалёнка — метка «Удалённо» в выдаче.
     - name: cdek
