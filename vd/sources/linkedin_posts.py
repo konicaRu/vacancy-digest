@@ -217,7 +217,7 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
     stats={'tags':{},'unique_posts':0}
     days=cfg.get('lookback_days_first_run',7)
 
-    def take(label,command,counts):
+    def take(label,command,counts,**extra):
         """One browser request; its new complete posts are merged under `label`."""
         nonlocal successful
         try:
@@ -240,7 +240,7 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
                 if key in posts:
                     posts[key]['tags'].append(label)
                     continue
-                row=dict(row,url=url,tags=[label]);posts[key]=row;counts['new']+=1
+                row=dict(row,url=url,tags=[label],**extra);posts[key]=row;counts['new']+=1
             if counts['incomplete']:warnings.append((label,f'неполных постов {counts["incomplete"]}'))
         except Exception as exc:
             counts['errors']+=1;warnings.append((label,f'{type(exc).__name__}: {str(exc)[:160]}'))
@@ -281,21 +281,28 @@ def collect(cfg, root, is_seen, bookmark, *, request=None, now=None, seen_ids=No
             counts['errors']+=1;warnings.append((label,f'{type(exc).__name__}: {exc}'));continue
         # Агрегатор (aggregator: true) публикует ~20 постов в сутки — читаем все за сутки, с прокруткой (10.12)
         aggregator=isinstance(entry,dict) and entry.get('aggregator') is True
+        # Страница работодателя (career_site): лента по популярности — прокручиваем, как агрегатор, но за неделю (22.12)
+        career_site=entry.get('career_site') if isinstance(entry,dict) else None
+        scrolled=aggregator or bool(career_site)
         take(label,{'action':'scan_profile','profile':url,
                     'days':aggregator_days if aggregator else days,
-                    'max_posts':cfg.get('aggregator_max_posts',60) if aggregator
+                    'max_posts':cfg.get('aggregator_max_posts',60) if scrolled
                                 else cfg.get('max_posts_per_recruiter',5),
-                    'max_scrolls':cfg.get('aggregator_max_scrolls',10) if aggregator else 0,
-                    'timeout_sec':min(cfg.get('aggregator_timeout_sec',600) if aggregator
+                    'max_scrolls':cfg.get('aggregator_max_scrolls',10) if scrolled else 0,
+                    'timeout_sec':min(cfg.get('aggregator_timeout_sec',600) if scrolled
                                       else cfg.get('recruiter_timeout_sec',25),
-                                      max(1,int(recruiters_deadline-time.monotonic())))},counts)
+                                      max(1,int(recruiters_deadline-time.monotonic())))},counts,
+             career_site=career_site,employer=entry.get('employer') if career_site else None)
     for key,row in posts.items():
         try:
             items=normalize_post(row)
         except (ValueError, TypeError, KeyError) as exc:
             warnings.append((f'Публикация {key}',f'неполные данные ({type(exc).__name__})'))
             continue
-        for item in items:item.discovery_tags=row['tags']
+        for item in items:
+            item.discovery_tags=row['tags']
+            if row.get('employer'):item.employer=row['employer']
+            item.career_site=row.get('career_site')
         result.items.extend(items)
         result.seen_ids.append(key)
         if row.get('mark'):result.seen_ids.append(row['mark'])

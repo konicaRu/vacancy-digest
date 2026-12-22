@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from datetime import datetime, timedelta
+from functools import lru_cache
 from urllib.parse import parse_qsl, urlparse
 
 from .classify import canonical_url, dedup, dedup_key, norm, remote_of, _same_vacancy
 from .models import Verdict
 
 VERSION = 'conservative-v1'
+
+log = logging.getLogger('digest')
 
 
 def identity(url: str) -> str:
@@ -68,10 +72,13 @@ def _title_context(title):
     return {w for w in words if w not in generic}
 
 
+_CONDITIONS = re.compile(r'условия(?:\s+работы)?\s*(?::|\n|$)|что мы предлагаем|работа у нас|мы предлагаем|benefits|what we offer',
+                         re.I)
+
+
 def _content(text):
     # Conditions and promotional tails are shared by many unrelated vacancies.
-    text = re.split(r'условия(?:\s+работы)?\s*(?::|\n|$)|что мы предлагаем|работа у нас|мы предлагаем|benefits|what we offer',
-                    text, maxsplit=1, flags=re.I)[0]
+    text = _CONDITIONS.split(text, maxsplit=1)[0]
     return {w for w in norm(text).split() if len(w) > 3 and w not in
             {'удаленно', 'работа', 'обучение', 'аналитик', 'данных', 'команда', 'требования', 'задачи'}}
 
@@ -92,6 +99,146 @@ def _semantic(a, b):
     if common >= 12 and common / max(min(len(ta), len(tb)), 1) >= .5:
         return 'Совпадают работодатель, направление команды и содержательная часть описания'
     return ''
+
+
+def _title_stems(title):
+    """Слова должности без служебных слов, грейда и окончаний: «коммерческая» = «коммерческой»."""
+    skip = {'для', 'в', 'по', 'на', 'и', 'команду', 'команда', 'команды',
+            'senior', 'middle', 'junior', 'ведущий', 'старший'}
+    return {w[:6] for w in norm(title).split() if w not in skip}
+
+
+def _on_career_site(v, row):
+    """Пост со страницы работодателя в LinkedIn — та же вакансия, что карточка его карьерного сайта (22.12)."""
+    if not v.item.career_site or row.get('source') != v.item.career_site:
+        return False
+    grade = row.get('grade', 'unknown')
+    if v.grade != 'unknown' and grade != 'unknown' and v.grade != grade:
+        return False
+    stems = _title_stems(v.title)
+    if not stems or stems != _title_stems(row.get('title') or ''):
+        return False
+    if _title_context(v.title) - {'продуктовый', 'продуктового', 'product', 'bi', 'системный', 'бизнес'}:
+        return True
+    # Общее название («Аналитик данных») бывает у разных команд — нужно ещё и то же описание.
+    ours, theirs = _content(v.item.text), _content(row.get('text') or '')
+    common = len(ours & theirs)
+    return common >= 12 and common / max(min(len(ours), len(theirs)), 1) >= .5
+
+
+# --- Повторы (22.12, просьба пользователя): тот же текст или та же компания с той же должностью ---
+SAME_TEXT = .6            # доля общих троек слов от более короткого текста
+MIN_SHINGLES = 25         # короче — не сравниваем: «Ищем аналитика, пишите в личку» есть у всех
+GENERAL_TITLE_DAYS = 7    # «Аналитик данных» без команды: через неделю это может быть уже другая вакансия
+_TAIL = re.compile(r'Контекст \(пост-подборка|Понравилась вакансия', re.I)   # подборка и подвал канала
+_NOT_COMPANY = {'', 'confidential', 'nda', 'getit', 'linkedin', 'talent move', 'remote company'}
+_COMPANY_ALIAS = {'magnit': 'магнит', 'aviasales': 'авиасейлс', 'avito': 'авито'}
+_GENERAL = set("""аналитик аналитика аналитику data analyst дата product продуктовый продуктовая продуктового системный
+системного бизнес business system bi senior middle junior lead старший ведущий главный для в во по и с на the of for in
+sql python ab a b удаленно remote вакансия""".split())
+
+
+def _words(text):
+    text = re.sub(r'https?://\S+|#\w+|[^\w\s]', ' ', _TAIL.split(text or '')[0].lower().replace('ё', 'е'))
+    return text.split()
+
+
+@lru_cache(maxsize=20000)
+def _shingles(text):
+    words = _words(_CONDITIONS.split(text, maxsplit=1)[0])
+    return frozenset(zip(words, words[1:], words[2:]))
+
+
+@lru_cache(maxsize=20000)
+def _intro(text):
+    return ' ' + ' '.join(_words(text)[:60]) + ' '
+
+
+def _company(name):
+    name = norm(name)
+    if name in _NOT_COMPANY:
+        return ''
+    name = re.sub(r'\s+(?:tech|тех|omni|group)$', '', name)
+    return _COMPANY_ALIAS.get(name, name)
+
+
+def _position(title, company):
+    """(вид аналитика, слова о команде) — «Senior Data Analyst в Wisebits» = («d», пусто)."""
+    title = norm(title)
+    for word in norm(company).split():
+        title = re.sub(rf'\b{re.escape(word)}\b', ' ', title)
+    kind = ''.join(k for k, pattern in (('p', r'product|продукт'), ('d', r'data|данны|дата'), ('b', r'\bbi\b'),
+                                        ('s', r'систем|system'), ('z', r'бизнес|business')) if re.search(pattern, title))
+    return kind, frozenset(w[:6] for w in title.split() if w not in _GENERAL
+                           and not w.startswith(('данны', 'аналитик', 'продуктов', 'системн')))
+
+
+def _repeat(row, other, days):
+    """Почему row повторяет other, или ''. days — сколько дней назад other был в письме."""
+    if canonical_url(row['url']) == canonical_url(other.get('url')):
+        return ''  # одна публикация: этим занимаются точные правила
+    ours = row.get('identity')
+    for theirs in (other.get('identity'), other.get('covered_identity')):
+        if ours and theirs and ours != theirs and ours.split(':', 1)[0] == theirs.split(':', 1)[0]:
+            return ''  # разные карточки одного сайта, в том числе через копию на агрегаторе
+    grades = {row.get('grade', 'unknown'), other.get('grade', 'unknown')} - {'unknown', None}
+    if len(grades) > 1:
+        return ''
+    a, b = _shingles(row.get('text') or ''), _shingles(other.get('text') or '')
+    size = min(len(a), len(b))
+    if size >= MIN_SHINGLES and len(a & b) / size >= SAME_TEXT:
+        return f'совпадает текст ({len(a & b) / size:.0%})'
+    ca, cb = _company(row.get('company')), _company(other.get('company'))
+    if ca and cb:
+        same = ca == cb
+    else:  # компания указана только у одной — должна быть названа в начале текста другой
+        name, text = (ca, other.get('text')) if ca else (cb, row.get('text'))
+        same = len(name) > 3 and f' {name} ' in _intro(text or '')
+    if not same:
+        return ''
+    kind, team = _position(row['title'], row.get('company') or other.get('company'))
+    if (kind, team) != _position(other.get('title') or '', other.get('company') or row.get('company')):
+        return ''
+    if not team and (not kind or days > GENERAL_TITLE_DAYS):
+        return ''
+    return f'та же компания и должность ({ca or cb})'
+
+
+def _find_repeat(row, history, now, days):
+    """(строка архива, причина): повтор того, что было в письме за последние days дней."""
+    for h in history:
+        sent = _date(h.get('reported_at') or h.get('covered_at'))
+        if not sent or sent < now - timedelta(days=days):
+            continue
+        reason = _repeat(row, h, (now - sent).days)
+        if reason:
+            return h, reason
+    return None, ''
+
+
+def _hide_repeats(visible, history, now, days):
+    """Последняя сверка перед письмом: повторы убираются, причина — в архиве (repeat) и в logs/run.log."""
+    kept = []
+    for v, row in visible:
+        other, reason = _find_repeat(row, history, now, days)
+        if other:
+            # Дата письма с оригиналом: следующий повтор узнаем и по этой публикации, а срок не растёт.
+            row['covered_at'] = other.get('reported_at') or other.get('covered_at')
+            v.bucket, v.drop_reason = 'drop', 'уже присылал раньше'
+        else:
+            twin, other, reason = next(((k, r, why) for k, r in kept if (why := _repeat(row, r, 0))), (None, None, ''))
+            if not twin:
+                kept.append((v, row))
+                continue
+            row['covered_at'] = now.isoformat(timespec='seconds')
+            twin.source_links.extend(link for link in v.source_links if link not in twin.source_links)
+            if v.item.source != twin.item.source and v.item.source not in twin.also_in:
+                twin.also_in.append(v.item.source)
+            v.bucket, v.drop_reason = 'drop', 'дубль из другого источника'
+        row['covered_identity'] = other.get('identity') or other.get('covered_identity') or ''
+        row['repeat'] = dict(key=other['key'], url=other['url'], why=reason)
+        log.info('Повтор не показан: «%s» (%s) = «%s» (%s) — %s', v.title, v.item.source,
+                 other['title'], other['source'], reason)
 
 
 def _recent(row, now, days):
@@ -148,13 +295,16 @@ def analyze(verdicts: list[Verdict], history: list[dict], now: datetime, exact_d
         matches = [h for h in history if (row['identity'] and h.get('identity') == row['identity'])
                    or (canonical_url(h.get('url')) == canonical_url(row['url'])
                        and _same_vacancy(v, norm(h.get('title')), norm(h.get('company')),
-                                         h.get('url'), h.get('source'), archived=h))]
+                                         h.get('url'), h.get('source'), archived=h))
+                   or _on_career_site(v, h)]
+        on_site = [h for h in matches if _on_career_site(v, h)]
         entity_ids = {h['entity_id'] for h in matches}
         # Reuse an archived entity even when a normal delivery has aged out of suppression.
         if len(entity_ids) == 1:
             v.duplicate_group = row['entity_id'] = next(iter(entity_ids))
             row['first_seen'] = min([row['first_seen'], *(h['first_seen'] for h in matches)])
-        twin = next(((k, r) for k, r in kept if row['identity'] and r['identity'] == row['identity']), None)
+        twin = next(((k, r) for k, r in kept if (row['identity'] and r['identity'] == row['identity'])
+                     or _on_career_site(v, r)), None)
         if twin:
             k, r = twin
             v.duplicate_group = row['entity_id'] = r['entity_id']
@@ -166,10 +316,11 @@ def analyze(verdicts: list[Verdict], history: list[dict], now: datetime, exact_d
                 k.bucket, k.remote_from_russia = 'unknown_format', 'unknown'
             v.bucket, v.drop_reason = 'drop', ('источник вакансии запрещает удалёнку из РФ'
                                              if r['format_restriction'] else 'дубль по исходной вакансии')
-        elif any(h.get('format_restriction') and _date(h.get('observed_at'))
-                 and _date(h['observed_at']) >= now - timedelta(days=exact_days) for h in matches):
+        elif (on_site and all(h.get('format_restriction') for h in on_site)) or any(
+                h.get('format_restriction') and _date(h.get('observed_at'))
+                and _date(h['observed_at']) >= now - timedelta(days=exact_days) for h in matches):
             v.bucket, v.drop_reason = 'drop', 'источник вакансии запрещает удалёнку из РФ'
-        elif any(_recent(h, now, exact_days) or (permanent_confirmed and h.get('reported_at')) for h in matches):
+        elif on_site or any(_recent(h, now, exact_days) or (permanent_confirmed and h.get('reported_at')) for h in matches):
             v.bucket, v.drop_reason = 'drop', 'уже присылал раньше'
         else:
             kept.append((v, row))
@@ -203,6 +354,7 @@ def analyze(verdicts: list[Verdict], history: list[dict], now: datetime, exact_d
             row['identity'] = next(iter(known))
         elif len(known) > 1:
             row['ambiguous'] = True
+    _hide_repeats([(v, r) for v, r in pairs if v.bucket != 'drop'], history, now, exact_days)
     visible = [(v, r) for v, r in pairs if v.bucket != 'drop']
     for index, (v, row) in enumerate(visible):
         if row['ambiguous']:
