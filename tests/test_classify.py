@@ -33,6 +33,13 @@ def tg_item(key, channel="nodatanojobs", pid=1):
 
 
 class RemoteTests(unittest.TestCase):
+    def test_channel_footer_links_are_not_the_format(self):
+        # job_analyst_datascience: ссылки подвала «Удалёнка» делали удалённым любой пост канала
+        footer = '\nПонравилась вакансия?\n🧡 — да\n———\n💙 Удалёнка\n🫶 Удалёнка джунам'
+        self.assertEqual(remote_of('Middle Data Analyst\nМосква, гибрид\n— Офис или гибрид, Москва.' + footer), 'no')
+        self.assertEqual(remote_of('Senior Data Analyst\nУдалённо\nWisebits ищет аналитика' + footer), 'yes')
+        self.assertEqual(remote_of('Data Analyst\nФормат обсуждается' + footer), 'unknown')
+
     def test_real_phrases(self):
         cases = {
             "Условия: Удаленка по РФ": "yes",

@@ -154,7 +154,12 @@ def _remote_restriction(text: str) -> Optional[str]:
     return None
 
 
+# Подвал канала со ссылками на другие каналы: «💙 Удалёнка», «💜 За рубежом» — не формат вакансии (23.12)
+CHANNEL_FOOTER = re.compile(r"^Понравилась вакансия\?", re.I | re.M)
+
+
 def remote_of(text: str, remote_format: Optional[bool] = None) -> str:
+    text = CHANNEL_FOOTER.split(text, maxsplit=1)[0]
     restriction = _remote_restriction(text)
     if restriction is not None:
         return restriction

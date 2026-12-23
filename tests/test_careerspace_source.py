@@ -39,6 +39,12 @@ class ParseTests(unittest.TestCase):
         self.assertIs(office.remote_format, False)                     # «Только офис»
         self.assertEqual(office.employer, 'Inventive Retail Group')
 
+    def test_hybrid_card_is_not_remote(self):
+        # письма 17–23.12: «офис и удаленно» читалось как удалёнка
+        page = REMOTE.replace('Только удаленно', 'Гибридный формат работы (офис и удаленно)')
+        self.assertNotEqual(page, REMOTE)
+        self.assertIs(careerspace.parse_card(page, 275800).remote_format, False)
+
     def test_page_without_card_data_is_an_error(self):
         with self.assertRaises(careerspace.SourceError):
             careerspace.parse_card('<html><title>Captcha</title></html>', 1)
