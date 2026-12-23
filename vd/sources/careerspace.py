@@ -21,7 +21,8 @@ SOURCE = 'site:careerspace'
 JOBS = 'https://careerspace.app/jobs'
 CARD = 'https://careerspace.app/job/{}'
 TIMEOUT = 60  # сайт отвечает рывками: 16.12 /jobs трижды не открылся за 25 с, через 30 с — открылся
-FORMATS = {'Только удаленно': True, 'Только офис': False}
+# «Гибридный формат работы (офис и удаленно)» — не удалёнка (23.12)
+FORMATS = {'Только удаленно': True, 'Только офис': False, 'Гибридный формат': False}
 
 _JS_STRING = r'"((?:[^"\\]|\\.)*)"'
 
