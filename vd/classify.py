@@ -234,7 +234,7 @@ _OTHER_ROLE = re.compile(
     r"(?:аналитик(?:ом|а)?(?!\w)|анализ[ае](?!\w))|системн\w+\s+аналитик[еи](?!\w)"
     r"|(?:business|systems?)\s+(?:analyst|analysis)\b)", re.I)
 _EXPERIENCE = re.compile(r"опыт(?!н)|стаж(?!и|ё|е)|\d\+?\s*(?:-?х\s+)?(?:лет|год)|\bexperience\b|\byears?\b", re.I)
-_OUR_ROLE = re.compile(r"аналитик\w*\s+данных|продуктов\w*\s+(?:аналитик|или)|дата[- ]аналитик|\bbi[- ]аналитик"
+_OUR_ROLE = re.compile(r"аналитик\w*\s+данных|продуктов\w*\s+(?:аналитик|или)|продуктов(?:ым|ый|ого)\s*[,/]|дата[- ]аналитик|\bbi[- ]аналитик"
                        r"|(?:data|product|bi)\s+analy|\b(?:bi|data|product)-\s*(?:,|/|или)"
                        r"|(?<!системным )(?<!бизнес-)(?<!бизнес )(?<!системного )аналитик(?:ом|а)?\s*(?:/|,|или)", re.I)
 _OPTIONAL = re.compile(r"плюс|желател|преимуществ|приветству|nice to have|\ba plus\b|preferred|desirable", re.I)
