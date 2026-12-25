@@ -86,6 +86,7 @@ sources:
       - {name: careerspace,           enabled: true}   # 16.12 из документа «Площадки 2026»: 44 поста, 0
       - {name: product_jobs,          enabled: true}   # 16.12 из документа «Площадки 2026»: 7 постов, 0
       - {name: hireproproduct,        enabled: true}   # 16.12 из документа «Площадки 2026»: 2 поста, 0
+      - {name: offersanalysis,        enabled: true}   # добавлен 25.12 по просьбе пользователя; Changellenge, в основном стажировки
 
   sites:
     - name: jabka
