@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import json
+import logging
 from datetime import date, datetime, timedelta
 from typing import Callable
 from urllib.parse import urljoin
@@ -16,7 +17,22 @@ from bs4 import BeautifulSoup
 
 from ..models import Item, SourceError, SourceResult
 
+log = logging.getLogger("digest")
+
 JOB_RE = re.compile(r"/jobs/([a-z0-9\-]+?)-(\d{8})-([a-z0-9]{3,})/?$", re.I)
+
+
+_OFFICE_LABEL = re.compile(r'\|\s*(гибрид|офис)\s*(?:\||$)', re.I)
+_REMOTE_CHOICE = re.compile(r'(?:или|либо)\s+(?:полностью\s+)?удал[её]н|удал\w*\s+(?:или|либо)\s+(?:гибрид|офис|в\s+офис)', re.I)
+
+
+def mark_format(items: list[Item]) -> None:
+    """Подпись «гибрид»/«офис» — не удалёнка (29.12), кроме выбора в описании: «в офисе или удалённо»."""
+    for item in items:
+        label = _OFFICE_LABEL.search(item.original_text or item.text or '')
+        if label and not _REMOTE_CHOICE.search(item.text or ''):
+            item.remote_format = False
+            log.info('Не удалёнка: «%s» (%s) — на сайте указано «%s»', item.hint_title, item.url, label[1])
 
 
 def enrich(items: list[Item], fetch: Callable[[str], str], limit: int = 20) -> list[str]:
@@ -63,14 +79,36 @@ def enrich(items: list[Item], fetch: Callable[[str], str], limit: int = 20) -> l
             item.links = list(dict.fromkeys([*item.links, *links]))
         except Exception as exc:
             warnings.append(f'{item.url}: {type(exc).__name__}: {exc}')
+    mark_format(jobs)
     if len(jobs) > max(0, limit):
         warnings.append(f'лимит полных карточек {max(0, limit)}; без обогащения: {len(jobs) - max(0, limit)}')
     return warnings
 
 
+_CARD_DATA = re.compile(r'"slug":"([a-z0-9\-]+-\d{8}-[a-z0-9]{3,})"')
+
+
+def _countries(html: str) -> dict[str, list[str]]:
+    """Коды стран карточек из данных страницы: {id: ["US", …]}."""
+    raw = html.replace('\\"', '"')
+    found, out = list(_CARD_DATA.finditer(raw)), {}
+    for i, m in enumerate(found):
+        end = found[i + 1].start() if i + 1 < len(found) else len(raw)
+        field = re.search(r'"countries":(\[[^\]]*\])', raw[m.end():end])
+        if field:
+            out[m[1]] = re.findall(r'"code":"(\w+)"', field[1])
+    return out
+
+
+def is_usa(item: Item) -> bool:
+    """Вакансия из США (29.12, просьба пользователя): сайт показывает США первой страной, России в списке нет."""
+    return item.countries[:1] == ['US'] and 'RU' not in item.countries
+
+
 def parse_page(html: str, base_url: str = "https://jabka.work") -> list[Item]:
     soup = BeautifulSoup(html, "html.parser")
     items: dict[str, Item] = {}
+    countries = _countries(html)
     for a in soup.select("a[href*='/jobs/']"):
         href = a.get("href", "")
         m = JOB_RE.search(href.split("?")[0])
@@ -95,6 +133,8 @@ def parse_page(html: str, base_url: str = "https://jabka.work") -> list[Item]:
             text=text,
             published_at=published,
             hint_title=hint,
+            # данных нет — по подписи «США · удаленка»
+            countries=countries.get(ext_id, ["US"] if "США" in parts else []),
         )
     return list(items.values())
 
@@ -114,6 +154,7 @@ def collect(
     source/parse — для другого сайта с такой же выдачей (youngjunior.ru)."""
     cutoff = datetime.combine(date.today() - timedelta(days=lookback_days), datetime.min.time())
     collected: dict[str, Item] = {}
+    usa: dict[str, Item] = {}
     try:
         for url in urls:
             prev_ids: set[str] = set()
@@ -136,13 +177,16 @@ def collect(
                     if old and first_run:
                         continue
                     fresh = fresh or not old
-                    collected[it.external_id] = it
+                    (usa if is_usa(it) else collected)[it.external_id] = it
                 if not fresh:  # дальше только старое или уже виденное (закреплённые старые карточки не мешают)
                     break
     except SourceError as e:
         return SourceResult(source=source, error=str(e))
     except Exception as e:
         return SourceResult(source=source, error=f"{type(e).__name__}: {e}")
+    if usa:
+        log.info("%s: не берём вакансии из США: %d — %s", source, len(usa),
+                 "; ".join(it.hint_title or it.external_id for it in usa.values()))
     # маркер «источник уже читали» — нужен, чтобы отличать первый запуск
-    return SourceResult(source=source, items=list(collected.values()),
+    return SourceResult(source=source, items=list(collected.values()), seen_ids=list(usa),
                         new_bookmark=datetime.now().isoformat(timespec="seconds"))
