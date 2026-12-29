@@ -28,6 +28,7 @@ class Item:
     employer: Optional[str] = None      # работодатель из структурированных данных карточки
     original_text: Optional[str] = None # текст каталога до обогащения полной карточкой
     career_site: Optional[str] = None   # пост со страницы работодателя: источник его карьерного сайта («site:magnit»)
+    countries: list[str] = field(default_factory=list)  # коды стран из данных карточки («US»), первая — в подписи
     author: Optional[str] = None
     text_complete: bool = True
     discovery_tags: list[str] = field(default_factory=list)
